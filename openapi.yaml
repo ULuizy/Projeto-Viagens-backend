@@ -1,0 +1,2291 @@
+openapi: 3.0.3
+info:
+  title: Planejador de Viagens API
+  version: 1.0.0
+  description: 'API do planejador de viagens. Autenticação: obtenha o token de acesso
+    em `/api/v1/auth/login/` e envie `Authorization: Bearer <token>`. O refresh token
+    fica em cookie HttpOnly e é renovado em `/api/v1/auth/refresh/`.'
+paths:
+  /api/v1/auth/login/:
+    post:
+      operationId: auth_login_create
+      parameters:
+      - in: header
+        name: X-Client-Platform
+        schema:
+          type: string
+          enum:
+          - native
+        description: 'Envie `native` no app Android/iOS: o refresh token vem no corpo
+          (para o Keychain/Keystore) em vez de cookie. No navegador, omita (refresh
+          em cookie HttpOnly).'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+          description: ''
+  /api/v1/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      parameters:
+      - in: header
+        name: X-Client-Platform
+        schema:
+          type: string
+          enum:
+          - native
+        description: 'Envie `native` no app Android/iOS: o refresh token vem no corpo
+          (para o Keychain/Keystore) em vez de cookie. No navegador, omita (refresh
+          em cookie HttpOnly).'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+      security:
+      - {}
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      tags:
+      - auth
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+    delete:
+      operationId: auth_me_destroy
+      description: Exclui a conta e todos os dados do usuário (LGPD; exigido pelas
+        lojas de apps).
+      parameters:
+      - in: header
+        name: X-Client-Platform
+        schema:
+          type: string
+          enum:
+          - native
+        description: 'Envie `native` no app Android/iOS: o refresh token vem no corpo
+          (para o Keychain/Keystore) em vez de cookie. No navegador, omita (refresh
+          em cookie HttpOnly).'
+      tags:
+      - auth
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/refresh/:
+    post:
+      operationId: auth_refresh_create
+      description: 'Renova o access token (com rotação): cookie no navegador, corpo
+        no app nativo.'
+      parameters:
+      - in: header
+        name: X-Client-Platform
+        schema:
+          type: string
+          enum:
+          - native
+        description: 'Envie `native` no app Android/iOS: o refresh token vem no corpo
+          (para o Keychain/Keystore) em vez de cookie. No navegador, omita (refresh
+          em cookie HttpOnly).'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+          description: ''
+        '401':
+          description: Sessão expirada
+  /api/v1/auth/register/:
+    post:
+      operationId: auth_register_create
+      parameters:
+      - in: header
+        name: X-Client-Platform
+        schema:
+          type: string
+          enum:
+          - native
+        description: 'Envie `native` no app Android/iOS: o refresh token vem no corpo
+          (para o Keychain/Keystore) em vez de cookie. No navegador, omita (refresh
+          em cookie HttpOnly).'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+          description: ''
+  /api/v1/favorites/:
+    get:
+      operationId: favorites_list
+      description: Favoritos do usuário (ofertas salvas), mais recentes primeiro.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      tags:
+      - favorites
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFavoriteList'
+          description: ''
+    post:
+      operationId: favorites_create
+      description: Favoritos do usuário (ofertas salvas), mais recentes primeiro.
+      summary: Favoritar oferta
+      tags:
+      - favorites
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FavoriteCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FavoriteCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FavoriteCreateRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Favorite'
+          description: ''
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Favorite'
+          description: ''
+  /api/v1/favorites/{offer_id}/:
+    delete:
+      operationId: favorites_destroy
+      summary: Desfavoritar oferta
+      parameters:
+      - in: path
+        name: offer_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - favorites
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/favorites/ids/:
+    get:
+      operationId: favorites_ids_retrieve
+      summary: IDs das ofertas favoritadas (para marcar os corações)
+      tags:
+      - favorites
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteIds'
+          description: ''
+  /api/v1/itineraries/{id}/:
+    get:
+      operationId: itineraries_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este roteiro.
+        required: true
+      tags:
+      - itineraries
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItineraryDetail'
+          description: ''
+    patch:
+      operationId: itineraries_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este roteiro.
+        required: true
+      tags:
+      - itineraries
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedItineraryRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedItineraryRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedItineraryRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Itinerary'
+          description: ''
+    delete:
+      operationId: itineraries_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este roteiro.
+        required: true
+      tags:
+      - itineraries
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/itineraries/{id}/items/:
+    post:
+      operationId: itineraries_items_create
+      summary: Adicionar oferta ao roteiro
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este roteiro.
+        required: true
+      tags:
+      - itineraries
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItineraryItemCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ItineraryItemCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ItineraryItemCreateRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItineraryItem'
+          description: ''
+  /api/v1/itinerary-items/{id}/:
+    patch:
+      operationId: itinerary_items_partial_update
+      description: Editar, mover e remover itens dos roteiros do usuário.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este itinerary item.
+        required: true
+      tags:
+      - itineraries
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedItineraryItemRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedItineraryItemRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedItineraryItemRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItineraryItem'
+          description: ''
+    delete:
+      operationId: itinerary_items_destroy
+      description: Editar, mover e remover itens dos roteiros do usuário.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este itinerary item.
+        required: true
+      tags:
+      - itineraries
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/itinerary-items/{id}/move/:
+    post:
+      operationId: itinerary_items_move_create
+      description: Editar, mover e remover itens dos roteiros do usuário.
+      summary: Reordenar item no dia
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este itinerary item.
+        required: true
+      tags:
+      - itineraries
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemMoveRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ItemMoveRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ItemMoveRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItineraryItem'
+          description: ''
+  /api/v1/notifications/:
+    get:
+      operationId: notifications_retrieve
+      summary: Notificações recentes e contagem de não lidas
+      tags:
+      - notifications
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationList'
+          description: ''
+  /api/v1/notifications/read/:
+    post:
+      operationId: notifications_read_create
+      summary: Marcar todas como lidas
+      tags:
+      - notifications
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/search/{id}/:
+    get:
+      operationId: search_retrieve
+      summary: Status da pesquisa
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchJob'
+          description: ''
+  /api/v1/search/{id}/offers/:
+    get:
+      operationId: search_offers_retrieve
+      summary: Comparar ofertas da pesquisa (inclusive parciais)
+      parameters:
+      - in: query
+        name: category
+        schema:
+          enum:
+          - transport
+          - accommodation
+          - restaurant
+          - attraction
+          type: string
+          minLength: 1
+        description: |-
+          * `transport` - Transporte
+          * `accommodation` - Hospedagem
+          * `restaurant` - Restaurante
+          * `attraction` - Atração
+        required: true
+      - in: query
+        name: direction
+        schema:
+          enum:
+          - outbound
+          - return
+          type: string
+          minLength: 1
+        description: |-
+          * `outbound` - Ida
+          * `return` - Volta
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: query
+        name: kind
+        schema:
+          enum:
+          - flight
+          - bus
+          - hotel
+          - pousada
+          - hostel
+          - apartment
+          - restaurant
+          - attraction
+          type: string
+          minLength: 1
+        description: |-
+          * `flight` - Avião
+          * `bus` - Ônibus
+          * `hotel` - Hotel
+          * `pousada` - Pousada
+          * `hostel` - Hostel
+          * `apartment` - Apartamento / casa
+          * `restaurant` - Restaurante
+          * `attraction` - Atração
+      - in: query
+        name: max_price
+        schema:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+      - in: query
+        name: min_rating
+        schema:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,1}(?:\.\d{0,2})?$
+      - in: query
+        name: sort
+        schema:
+          enum:
+          - best_value
+          - price
+          - -rating
+          - duration
+          - departure
+          type: string
+          default: price
+          minLength: 1
+        description: |-
+          * `best_value` - Melhor custo-benefício
+          * `price` - Menor custo estimado
+          * `-rating` - Melhor avaliação
+          * `duration` - Menor duração
+          * `departure` - Horário de partida
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferList'
+          description: ''
+  /api/v1/trips/:
+    get:
+      operationId: trips_list
+      summary: Listar viagens do usuário (histórico)
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      tags:
+      - trips
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTripList'
+          description: ''
+    post:
+      operationId: trips_create
+      summary: Criar viagem
+      tags:
+      - trips
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TripRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TripRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+          description: ''
+  /api/v1/trips/{id}/:
+    get:
+      operationId: trips_retrieve
+      summary: Detalhar viagem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este viagem.
+        required: true
+      tags:
+      - trips
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+          description: ''
+    put:
+      operationId: trips_update
+      summary: Atualizar viagem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este viagem.
+        required: true
+      tags:
+      - trips
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TripRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TripRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+          description: ''
+    patch:
+      operationId: trips_partial_update
+      summary: Atualizar parcialmente a viagem
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este viagem.
+        required: true
+      tags:
+      - trips
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTripRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTripRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTripRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+          description: ''
+    delete:
+      operationId: trips_destroy
+      summary: Excluir viagem, pesquisas e roteiros
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este viagem.
+        required: true
+      tags:
+      - trips
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/trips/{trip_pk}/itineraries/:
+    get:
+      operationId: trips_itineraries_list
+      description: Roteiros de uma viagem do usuário.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Um número de página dentro do conjunto de resultados paginado.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Número de resultados a serem retornados por página.
+        schema:
+          type: integer
+      - in: path
+        name: trip_pk
+        schema:
+          type: integer
+        required: true
+      tags:
+      - itineraries
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedItineraryList'
+          description: ''
+    post:
+      operationId: trips_itineraries_create
+      description: Roteiros de uma viagem do usuário.
+      summary: Criar roteiro (automático ou vazio)
+      parameters:
+      - in: path
+        name: trip_pk
+        schema:
+          type: integer
+        required: true
+      tags:
+      - itineraries
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItineraryCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ItineraryCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ItineraryCreateRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItineraryDetail'
+          description: ''
+  /api/v1/trips/{trip_pk}/search/:
+    get:
+      operationId: trips_search_retrieve
+      summary: Última pesquisa da viagem
+      parameters:
+      - in: path
+        name: trip_pk
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchJob'
+          description: ''
+        '404':
+          description: Nenhuma pesquisa
+    post:
+      operationId: trips_search_create
+      description: Cria uma pesquisa assíncrona. Acompanhe em GET /api/v1/search/{id}/.
+      summary: Iniciar pesquisa da viagem
+      parameters:
+      - in: path
+        name: trip_pk
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SearchRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SearchRequestRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchJob'
+          description: ''
+components:
+  schemas:
+    AccommodationTypeEnum:
+      enum:
+      - any
+      - hotel
+      - pousada
+      - hostel
+      - apartment
+      type: string
+      description: |-
+        * `any` - Sem preferência
+        * `hotel` - Hotel
+        * `pousada` - Pousada
+        * `hostel` - Hostel
+        * `apartment` - Apartamento / casa
+    Alert:
+      type: object
+      properties:
+        level:
+          $ref: '#/components/schemas/LevelEnum'
+        message:
+          type: string
+      required:
+      - level
+      - message
+    AuthResponse:
+      type: object
+      description: |-
+        Resposta de login, cadastro e renovação.
+
+        No navegador, o refresh token vai em cookie HttpOnly. No app nativo
+        (header X-Client-Platform: native), vem em `refresh`.
+      properties:
+        access:
+          type: string
+        refresh:
+          type: string
+          description: Somente para o app nativo.
+        user:
+          $ref: '#/components/schemas/User'
+      required:
+      - access
+      - user
+    BlankEnum:
+      enum:
+      - ''
+    BudgetTypeEnum:
+      enum:
+      - total
+      - per_person
+      type: string
+      description: |-
+        * `total` - Total para o grupo
+        * `per_person` - Por pessoa
+    CostSummary:
+      type: object
+      properties:
+        currency:
+          type: string
+        by_category:
+          type: object
+          additionalProperties:
+            type: string
+            format: decimal
+            pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        per_person:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        balance:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        over_budget:
+          type: boolean
+        is_complete:
+          type: boolean
+        unknown_items:
+          type: integer
+        foreign_currency_items:
+          type: integer
+        estimate_items:
+          type: integer
+        demo_items:
+          type: integer
+      required:
+      - balance
+      - budget
+      - by_category
+      - currency
+      - demo_items
+      - estimate_items
+      - foreign_currency_items
+      - is_complete
+      - over_budget
+      - per_person
+      - total
+      - unknown_items
+    DataKindEnum:
+      enum:
+      - real
+      - estimate
+      - demo
+      type: string
+      description: |-
+        * `real` - Preço real do fornecedor
+        * `estimate` - Estimativa
+        * `demo` - Demonstração (fictício)
+    DirectionEnum:
+      enum:
+      - outbound
+      - return
+      type: string
+      description: |-
+        * `outbound` - Ida
+        * `return` - Volta
+    Favorite:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        offer:
+          allOf:
+          - $ref: '#/components/schemas/Offer'
+          readOnly: true
+        trip:
+          allOf:
+          - $ref: '#/components/schemas/FavoriteTrip'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - offer
+      - trip
+    FavoriteCreateRequest:
+      type: object
+      properties:
+        offer:
+          type: integer
+      required:
+      - offer
+    FavoriteIds:
+      type: object
+      properties:
+        offer_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - offer_ids
+    FavoriteTrip:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        origin:
+          type: string
+          title: Origem
+          maxLength: 120
+        destination:
+          type: string
+          title: Destino
+          maxLength: 120
+        start_date:
+          type: string
+          format: date
+          title: Data de ida
+        end_date:
+          type: string
+          format: date
+          title: Data de volta
+      required:
+      - destination
+      - end_date
+      - id
+      - origin
+      - start_date
+    HighlightsEnum:
+      enum:
+      - cheapest
+      - best_value
+      - fastest
+      type: string
+      description: |-
+        * `cheapest` - cheapest
+        * `best_value` - best_value
+        * `fastest` - fastest
+    InterestsEnum:
+      enum:
+      - culture
+      - nature
+      - beach
+      - gastronomy
+      - nightlife
+      - shopping
+      - adventure
+      - history
+      type: string
+      description: |-
+        * `culture` - Cultura e museus
+        * `nature` - Natureza e parques
+        * `beach` - Praia
+        * `gastronomy` - Gastronomia
+        * `nightlife` - Vida noturna
+        * `shopping` - Compras
+        * `adventure` - Aventura
+        * `history` - História
+    ItemMoveDirectionEnum:
+      enum:
+      - up
+      - down
+      type: string
+      description: |-
+        * `up` - up
+        * `down` - down
+    ItemMoveRequest:
+      type: object
+      properties:
+        direction:
+          $ref: '#/components/schemas/ItemMoveDirectionEnum'
+      required:
+      - direction
+    Itinerary:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        trip:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nome
+          maxLength: 120
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItineraryDayRef'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - days
+      - id
+      - name
+      - trip
+      - updated_at
+    ItineraryCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        generate:
+          type: boolean
+          default: true
+          description: 'true: monta o roteiro por regras a partir das ofertas; false:
+            roteiro vazio.'
+    ItineraryDay:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        number:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          title: Dia
+        date:
+          type: string
+          format: date
+          title: Data
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItineraryItem'
+          readOnly: true
+      required:
+      - date
+      - id
+      - items
+      - number
+    ItineraryDayRef:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        number:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          title: Dia
+        date:
+          type: string
+          format: date
+          title: Data
+      required:
+      - date
+      - id
+      - number
+    ItineraryDayRefRequest:
+      type: object
+      properties:
+        number:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          title: Dia
+        date:
+          type: string
+          format: date
+          title: Data
+      required:
+      - date
+      - number
+    ItineraryDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        trip:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nome
+          maxLength: 120
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItineraryDay'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        summary:
+          allOf:
+          - $ref: '#/components/schemas/CostSummary'
+          readOnly: true
+        alerts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Alert'
+          readOnly: true
+      required:
+      - alerts
+      - created_at
+      - days
+      - id
+      - name
+      - summary
+      - trip
+      - updated_at
+    ItineraryItem:
+      type: object
+      description: Item do roteiro. A oferta guarda fonte, preço e data da consulta
+        (histórico).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        day:
+          type: integer
+        offer:
+          allOf:
+          - $ref: '#/components/schemas/Offer'
+          readOnly: true
+        start_time:
+          type: string
+          format: time
+          nullable: true
+          title: Início
+        end_time:
+          type: string
+          format: time
+          nullable: true
+          title: Fim
+        effective_end_time:
+          type: string
+          format: time
+          readOnly: true
+          nullable: true
+        quantity:
+          type: integer
+          maximum: 999
+          minimum: 1
+          title: Quantidade
+        notes:
+          type: string
+          title: Observações
+          maxLength: 255
+        position:
+          type: integer
+          readOnly: true
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          description: Preço consultado x quantidade; nulo quando o preço é desconhecido.
+      required:
+      - cost
+      - day
+      - effective_end_time
+      - id
+      - offer
+      - position
+    ItineraryItemCreateRequest:
+      type: object
+      properties:
+        day:
+          type: integer
+        offer:
+          type: integer
+        start_time:
+          type: string
+          format: time
+          nullable: true
+        end_time:
+          type: string
+          format: time
+          nullable: true
+        quantity:
+          type: integer
+          maximum: 999
+          minimum: 1
+        notes:
+          type: string
+          maxLength: 255
+      required:
+      - day
+      - offer
+    LevelEnum:
+      enum:
+      - info
+      - warning
+      - danger
+      type: string
+      description: |-
+        * `info` - info
+        * `warning` - warning
+        * `danger` - danger
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - password
+      - username
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/NotificationKindEnum'
+        title:
+          type: string
+          maxLength: 120
+        body:
+          type: string
+          maxLength: 255
+        link:
+          type: string
+          title: Rota no app
+          maxLength: 200
+        is_read:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - is_read
+      - kind
+      - title
+    NotificationKindEnum:
+      enum:
+      - search_completed
+      - search_partial
+      - search_failed
+      type: string
+      description: |-
+        * `search_completed` - Pesquisa concluída
+        * `search_partial` - Pesquisa concluída com falhas
+        * `search_failed` - Pesquisa falhou
+    NotificationList:
+      type: object
+      properties:
+        unread_count:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+      required:
+      - results
+      - unread_count
+    Offer:
+      type: object
+      description: Oferta padronizada. `data_kind` distingue preço real, estimativa
+        e demonstração.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        estimated_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          description: Custo estimado para a viagem inteira (considera viajantes e
+            diárias).
+        highlights:
+          type: array
+          items:
+            $ref: '#/components/schemas/HighlightsEnum'
+          readOnly: true
+        is_stale:
+          type: boolean
+          readOnly: true
+        category:
+          $ref: '#/components/schemas/OfferCategoryEnum'
+        kind:
+          $ref: '#/components/schemas/OfferKindEnum'
+        direction:
+          oneOf:
+          - $ref: '#/components/schemas/DirectionEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        data_kind:
+          $ref: '#/components/schemas/DataKindEnum'
+        provider:
+          type: string
+          title: Provedor
+          maxLength: 60
+        provider_label:
+          type: string
+          title: Fonte
+          maxLength: 120
+        external_id:
+          type: string
+          maxLength: 200
+        title:
+          type: string
+          title: Nome
+          maxLength: 200
+        description:
+          type: string
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+        currency:
+          type: string
+          maxLength: 3
+        price_unit:
+          $ref: '#/components/schemas/PriceUnitEnum'
+        price_note:
+          type: string
+          title: Condições do preço
+          maxLength: 255
+        rating:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,1}(?:\.\d{0,2})?$
+          nullable: true
+        rating_count:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+        address:
+          type: string
+          title: Localização
+          maxLength: 255
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        origin_name:
+          type: string
+          maxLength: 120
+        destination_name:
+          type: string
+          maxLength: 120
+        departure_at:
+          type: string
+          format: date-time
+          nullable: true
+        arrival_at:
+          type: string
+          format: date-time
+          nullable: true
+        duration_minutes:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+        opens_at:
+          type: string
+          format: time
+          nullable: true
+        closes_at:
+          type: string
+          format: time
+          nullable: true
+        visit_minutes:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+          title: Tempo médio de visita
+        cuisine:
+          type: string
+          title: Tipo de comida
+          maxLength: 80
+        tags: {}
+        booking_url:
+          title: Link de compra/reserva
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        image_url:
+          title: Foto
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        retrieved_at:
+          type: string
+          format: date-time
+          title: Consultado em
+        search_job:
+          type: integer
+          nullable: true
+      required:
+      - category
+      - data_kind
+      - estimated_total
+      - highlights
+      - id
+      - is_stale
+      - kind
+      - provider
+      - provider_label
+      - retrieved_at
+      - title
+    OfferCategoryEnum:
+      enum:
+      - transport
+      - accommodation
+      - restaurant
+      - attraction
+      type: string
+      description: |-
+        * `transport` - Transporte
+        * `accommodation` - Hospedagem
+        * `restaurant` - Restaurante
+        * `attraction` - Atração
+    OfferKindEnum:
+      enum:
+      - flight
+      - bus
+      - hotel
+      - pousada
+      - hostel
+      - apartment
+      - restaurant
+      - attraction
+      type: string
+      description: |-
+        * `flight` - Avião
+        * `bus` - Ônibus
+        * `hotel` - Hotel
+        * `pousada` - Pousada
+        * `hostel` - Hostel
+        * `apartment` - Apartamento / casa
+        * `restaurant` - Restaurante
+        * `attraction` - Atração
+    OfferList:
+      type: object
+      properties:
+        highlight_criteria:
+          type: object
+          additionalProperties:
+            type: string
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+      required:
+      - highlight_criteria
+      - results
+    OfferRequest:
+      type: object
+      description: Oferta padronizada. `data_kind` distingue preço real, estimativa
+        e demonstração.
+      properties:
+        category:
+          $ref: '#/components/schemas/OfferCategoryEnum'
+        kind:
+          $ref: '#/components/schemas/OfferKindEnum'
+        direction:
+          oneOf:
+          - $ref: '#/components/schemas/DirectionEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        data_kind:
+          $ref: '#/components/schemas/DataKindEnum'
+        provider:
+          type: string
+          minLength: 1
+          title: Provedor
+          maxLength: 60
+        provider_label:
+          type: string
+          minLength: 1
+          title: Fonte
+          maxLength: 120
+        external_id:
+          type: string
+          maxLength: 200
+        title:
+          type: string
+          minLength: 1
+          title: Nome
+          maxLength: 200
+        description:
+          type: string
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+        currency:
+          type: string
+          minLength: 1
+          maxLength: 3
+        price_unit:
+          $ref: '#/components/schemas/PriceUnitEnum'
+        price_note:
+          type: string
+          title: Condições do preço
+          maxLength: 255
+        rating:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,1}(?:\.\d{0,2})?$
+          nullable: true
+        rating_count:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+        address:
+          type: string
+          title: Localização
+          maxLength: 255
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        origin_name:
+          type: string
+          maxLength: 120
+        destination_name:
+          type: string
+          maxLength: 120
+        departure_at:
+          type: string
+          format: date-time
+          nullable: true
+        arrival_at:
+          type: string
+          format: date-time
+          nullable: true
+        duration_minutes:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+        opens_at:
+          type: string
+          format: time
+          nullable: true
+        closes_at:
+          type: string
+          format: time
+          nullable: true
+        visit_minutes:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+          title: Tempo médio de visita
+        cuisine:
+          type: string
+          title: Tipo de comida
+          maxLength: 80
+        tags: {}
+        booking_url:
+          title: Link de compra/reserva
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        image_url:
+          title: Foto
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        retrieved_at:
+          type: string
+          format: date-time
+          title: Consultado em
+        search_job:
+          type: integer
+          nullable: true
+      required:
+      - category
+      - data_kind
+      - kind
+      - provider
+      - provider_label
+      - retrieved_at
+      - title
+    PaginatedFavoriteList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Favorite'
+    PaginatedItineraryList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Itinerary'
+    PaginatedTripList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trip'
+    PatchedItineraryItemRequest:
+      type: object
+      description: Item do roteiro. A oferta guarda fonte, preço e data da consulta
+        (histórico).
+      properties:
+        day:
+          type: integer
+        start_time:
+          type: string
+          format: time
+          nullable: true
+          title: Início
+        end_time:
+          type: string
+          format: time
+          nullable: true
+          title: Fim
+        quantity:
+          type: integer
+          maximum: 999
+          minimum: 1
+          title: Quantidade
+        notes:
+          type: string
+          title: Observações
+          maxLength: 255
+    PatchedItineraryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          title: Nome
+          maxLength: 120
+    PatchedTripRequest:
+      type: object
+      properties:
+        origin:
+          type: string
+          minLength: 1
+          title: Origem
+          maxLength: 120
+        destination:
+          type: string
+          minLength: 1
+          title: Destino
+          maxLength: 120
+        start_date:
+          type: string
+          format: date
+          title: Data de ida
+        end_date:
+          type: string
+          format: date
+          title: Data de volta
+        travelers:
+          type: integer
+          maximum: 20
+          minimum: 1
+          title: Viajantes
+        budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          title: Orçamento (R$)
+        budget_type:
+          allOf:
+          - $ref: '#/components/schemas/BudgetTypeEnum'
+          title: Tipo de orçamento
+        transport_preference:
+          allOf:
+          - $ref: '#/components/schemas/TransportPreferenceEnum'
+          title: Transporte preferido
+        accommodation_type:
+          allOf:
+          - $ref: '#/components/schemas/AccommodationTypeEnum'
+          title: Tipo de hospedagem
+        interests:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterestsEnum'
+    PriceUnitEnum:
+      enum:
+      - per_person
+      - per_night
+      - per_stay
+      - per_group
+      type: string
+      description: |-
+        * `per_person` - por pessoa
+        * `per_night` - por diária
+        * `per_stay` - pela estadia
+        * `per_group` - para o grupo
+    ProviderResult:
+      type: object
+      properties:
+        provider:
+          type: string
+        label:
+          type: string
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferCategoryEnum'
+        status:
+          $ref: '#/components/schemas/ProviderResultStatusEnum'
+        count:
+          type: integer
+        cached:
+          type: boolean
+        message:
+          type: string
+      required:
+      - cached
+      - categories
+      - count
+      - label
+      - message
+      - provider
+      - status
+    ProviderResultStatusEnum:
+      enum:
+      - ok
+      - error
+      - skipped
+      type: string
+      description: |-
+        * `ok` - ok
+        * `error` - error
+        * `skipped` - skipped
+    RefreshRequestRequest:
+      type: object
+      properties:
+        refresh:
+          type: string
+          minLength: 1
+          description: Somente no app nativo; no navegador usa o cookie.
+    RegisterRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          title: Usuário
+          description: Obrigatório. 150 caracteres ou menos. Letras, números e @/./+/-/_
+            apenas.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        email:
+          title: Endereço de email
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - email
+      - password
+      - username
+    SearchJob:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        trip:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/SearchStatusEnum'
+          readOnly: true
+        categories:
+          readOnly: true
+        provider_results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderResult'
+          readOnly: true
+        offers_count:
+          type: integer
+          readOnly: true
+        category_counts:
+          type: object
+          additionalProperties:
+            type: integer
+          readOnly: true
+        contains_demo:
+          type: boolean
+          readOnly: true
+        is_finished:
+          type: boolean
+          readOnly: true
+        message:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - categories
+      - category_counts
+      - contains_demo
+      - created_at
+      - finished_at
+      - id
+      - is_finished
+      - message
+      - offers_count
+      - provider_results
+      - started_at
+      - status
+      - trip
+    SearchRequestRequest:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferCategoryEnum'
+    SearchStatusEnum:
+      enum:
+      - pending
+      - running
+      - completed
+      - partial
+      - failed
+      type: string
+      description: |-
+        * `pending` - Na fila
+        * `running` - Pesquisando
+        * `completed` - Concluída
+        * `partial` - Concluída com falhas
+        * `failed` - Falhou
+    TransportPreferenceEnum:
+      enum:
+      - any
+      - plane
+      - bus
+      type: string
+      description: |-
+        * `any` - Sem preferência
+        * `plane` - Avião
+        * `bus` - Ônibus
+    Trip:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        origin:
+          type: string
+          title: Origem
+          maxLength: 120
+        destination:
+          type: string
+          title: Destino
+          maxLength: 120
+        start_date:
+          type: string
+          format: date
+          title: Data de ida
+        end_date:
+          type: string
+          format: date
+          title: Data de volta
+        travelers:
+          type: integer
+          maximum: 20
+          minimum: 1
+          title: Viajantes
+        budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          title: Orçamento (R$)
+        budget_type:
+          allOf:
+          - $ref: '#/components/schemas/BudgetTypeEnum'
+          title: Tipo de orçamento
+        currency:
+          type: string
+          readOnly: true
+          title: Moeda
+        transport_preference:
+          allOf:
+          - $ref: '#/components/schemas/TransportPreferenceEnum'
+          title: Transporte preferido
+        accommodation_type:
+          allOf:
+          - $ref: '#/components/schemas/AccommodationTypeEnum'
+          title: Tipo de hospedagem
+        interests:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterestsEnum'
+        nights:
+          type: integer
+          readOnly: true
+        total_budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+        budget_per_person:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - budget
+      - budget_per_person
+      - created_at
+      - currency
+      - destination
+      - end_date
+      - id
+      - nights
+      - origin
+      - start_date
+      - total_budget
+      - updated_at
+    TripRequest:
+      type: object
+      properties:
+        origin:
+          type: string
+          minLength: 1
+          title: Origem
+          maxLength: 120
+        destination:
+          type: string
+          minLength: 1
+          title: Destino
+          maxLength: 120
+        start_date:
+          type: string
+          format: date
+          title: Data de ida
+        end_date:
+          type: string
+          format: date
+          title: Data de volta
+        travelers:
+          type: integer
+          maximum: 20
+          minimum: 1
+          title: Viajantes
+        budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          title: Orçamento (R$)
+        budget_type:
+          allOf:
+          - $ref: '#/components/schemas/BudgetTypeEnum'
+          title: Tipo de orçamento
+        transport_preference:
+          allOf:
+          - $ref: '#/components/schemas/TransportPreferenceEnum'
+          title: Transporte preferido
+        accommodation_type:
+          allOf:
+          - $ref: '#/components/schemas/AccommodationTypeEnum'
+          title: Tipo de hospedagem
+        interests:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterestsEnum'
+      required:
+      - budget
+      - destination
+      - end_date
+      - origin
+      - start_date
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+          title: Usuário
+          description: Obrigatório. 150 caracteres ou menos. Letras, números e @/./+/-/_
+            apenas.
+        email:
+          type: string
+          format: email
+          readOnly: true
+          title: Endereço de email
+        date_joined:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Data de registro
+      required:
+      - date_joined
+      - email
+      - id
+      - username
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

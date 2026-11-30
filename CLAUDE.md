@@ -1,0 +1,118 @@
+# Planejador de viagens — backend (`travel-backend`)
+
+> Cópia das instruções aplicáveis a este repositório, extraída do `CLAUDE.md` do workspace (`../CLAUDE.md`). Em caso de divergência, atualize as duas cópias.
+
+## 1. Objetivo
+
+Construir uma plataforma web comercial para pesquisar e comparar passagens de avião e ônibus, hotéis, pousadas, restaurantes e atrações turísticas, montando roteiros personalizados de acordo com o orçamento do usuário.
+
+O foco inicial é um MVP funcional, simples, modular e escalável. Priorizar viagens no Brasil, interface em português do Brasil e valores em reais, mantendo suporte a outras moedas no modelo de dados.
+
+## 2. Tecnologias
+
+### Backend
+- Python, Django e Django REST Framework (DRF): API e regras de negócio.
+- PostgreSQL: banco de dados.
+- Redis: cache de pesquisas e broker de tarefas.
+- Celery: pesquisas assíncronas e tarefas demoradas.
+- drf-spectacular (OpenAPI/Swagger): documentação da API.
+- Docker e Docker Compose: ambiente local reproduzível.
+- Testes automatizados com Django/DRF.
+
+### Futuro (não implementar no MVP)
+- OpenAI API (GPT): assistente de viagens com chat.
+- Stripe: assinaturas e pagamentos de recursos premium.
+- Programas de afiliados, parcerias e publicidade identificada.
+
+## 3. Organização
+
+Este repositório contém apenas o backend (API). A interface fica em `../travel-frontend`, que consome a API pelo contrato OpenAPI (`/api/v1/schema/`). Não usar Django Templates ou Bootstrap para a interface.
+
+## 4. Funcionalidades do MVP
+
+### Usuários e viagens
+- Cadastro, login, logout e acesso exclusivo às próprias viagens.
+- Informar origem, destino, datas, quantidade de viajantes, orçamento total ou por pessoa e preferências.
+- Permitir salvar, editar e excluir viagens e consultar o histórico.
+
+### Pesquisa e comparação
+- Avião e ônibus: ida e volta, preço, horários, duração e link de compra.
+- Hotéis e pousadas: preço por diária e total da estadia, localização, avaliação e link de reserva.
+- Restaurantes: localização, tipo de comida, avaliações e faixa de preço, quando disponíveis.
+- Atrações: localização, horários, atividades gratuitas ou pagas e valores disponíveis.
+- Comparar e filtrar opções por preço, duração, avaliação e preferências, quando aplicável.
+- Destacar opções econômicas e de melhor custo-benefício por critérios transparentes. Não prometer o menor preço do mercado.
+
+### Roteiro e orçamento
+- Gerar sugestões de roteiro por dia utilizando regras simples, sem IA.
+- Considerar datas, horários conhecidos, deslocamentos estimados, localização e orçamento.
+- Permitir selecionar, remover e reorganizar itens.
+- Calcular custos de transporte, hospedagem, alimentação e passeios, total da viagem, custo por pessoa e saldo do orçamento.
+- Informar valores desconhecidos, estimativas e conflitos de horário; não tratar custos desconhecidos como zero.
+- Salvar e editar o roteiro com links para os fornecedores. Não realizar reservas ou pagamentos no MVP.
+
+## 5. Arquitetura do backend
+
+Usar um monólito modular Django, organizado por domínio:
+- `accounts`: usuários e autenticação.
+- `trips`: viagens, preferências e orçamento.
+- `search`: pesquisa, ofertas, cache e integrações externas.
+- `itineraries`: roteiros, dias, atividades e cálculo de custos.
+
+Dentro de cada app, separar `models`, `serializers`, `views`, `urls`, `services`, `migrations` e `tests`. Começar com arquivos simples; transformar em subpastas quando houver volume ou responsabilidades distintas. Usar `selectors` para consultas complexas e `tasks` quando necessário.
+
+Regras:
+- Views e serializers não devem concentrar regras de negócio; usar serviços.
+- Usar ORM, migrations, índices e paginação quando aplicável. Evitar consultas N+1.
+- Modelos iniciais: usuário, `Trip`, `SearchJob`, `Offer`, `Itinerary`, `ItineraryDay`, `ItineraryItem`. Ajustar sem duplicar dados.
+- Usar DecimalField para dinheiro, moeda, unidade de preço e quantidade. Guardar fonte, data e preço da oferta selecionada no histórico do roteiro.
+- Redis para cache com TTL configurável e chaves que considerem datas, viajantes e filtros relevantes; não misturar resultados privados de usuários.
+- Celery para buscas demoradas, com timeouts, retries limitados, backoff e tarefas idempotentes quando aplicável. Retornar resultados parciais quando um fornecedor falhar.
+- PostgreSQL é a fonte de verdade para dados persistentes e estado das pesquisas; Redis não substitui o banco.
+- Docker Compose do backend deve executar API, PostgreSQL, Redis e worker Celery. Não adicionar RabbitMQ, microsserviços ou Kubernetes no MVP.
+
+### API REST
+
+Versionar endpoints em `/api/v1/` e documentar no Swagger. Usar autenticação segura (JWT de curta duração com refresh protegido ou solução equivalente, documentada), permissões por usuário, validação, códigos HTTP e erros consistentes. Configurar CORS para o frontend e CSRF quando aplicável ao modo de autenticação escolhido.
+
+Endpoints iniciais de referência:
+- `/api/v1/auth/`: cadastro, login, renovação e logout.
+- `/api/v1/trips/`: CRUD de viagens.
+- `/api/v1/trips/{id}/search/`: iniciar pesquisa (HTTP 202 para tarefa assíncrona).
+- `/api/v1/search/{id}/`: acompanhar status e consultar resultados, inclusive parciais.
+- `/api/v1/trips/{id}/itineraries/`: criar, consultar e editar roteiros.
+
+Definir o contrato OpenAPI antes de implementar as telas que o consomem.
+
+## 6. Integrações e dados reais
+
+Criar adaptadores independentes por fornecedor, agrupados por categoria em `search/providers/`. A troca de fornecedor não deve exigir alterações nas views ou no frontend.
+
+- Usar APIs oficiais ou fontes autorizadas. Verificar acesso, custos, limites, licenças e termos antes de integrar. Não presumir que exista uma API gratuita para todas as categorias.
+- Padronizar resultados com identificador, categoria, fornecedor, moeda, unidade, preço quando disponível, data da consulta e link quando permitido.
+- Distinguir preços consultados, estimativas e dados demonstrativos; sinalizar resultados desatualizados e não inventar preços, avaliações ou disponibilidade.
+- Se faltarem credenciais, usar adaptadores de demonstração claramente sinalizados na API e na interface; documentar a limitação e como ativar um provedor real.
+- Respeitar limites de chamadas, regras de cache, condições de tarifas, taxas e número de viajantes. Não confundir diária com total.
+- Manter chaves exclusivamente no backend, em variáveis de ambiente.
+
+## 8. Monetização e evolução
+
+Preparar a arquitetura para evolução sem implementar módulos vazios ou integrações prematuras:
+- Afiliados: links de reserva e indicação comercial transparente.
+- Stripe: planos premium e assinaturas; processamento e webhooks seguros no backend futuramente.
+- OpenAI API: chat contextual que consulte os serviços já existentes, use dados reais e solicite confirmação antes de alterar roteiros. Chaves e chamadas de IA apenas no backend.
+
+## 9. Regras de desenvolvimento
+
+- Código e identificadores em inglês; documentação e interface em português do Brasil.
+- Priorizar legibilidade, baixo acoplamento, responsabilidades bem definidas, reutilização e simplicidade. Escalar serviços e workers quando houver demanda; não criar abstrações sem uso concreto.
+- Separar ambientes local e produção. Nunca versionar segredos; fornecer `.env.example` sem valores reais. Validar entradas, proteger dados pessoais e respeitar a LGPD.
+- Preservar código e alterações existentes. Não executar comandos destrutivos nem realizar push sem autorização.
+- Usar versões estáveis e compatíveis das dependências, registrando-as nos arquivos de configuração.
+- Criar testes de permissões, cálculos financeiros, geração de roteiros, adaptadores, tarefas e fluxo principal. Mockar APIs externas nos testes.
+- Manter README em cada projeto com comandos de instalação, migrations, Docker, testes, configuração das APIs, limitações e URL de integração entre frontend e backend.
+- Analisar o repositório, apresentar um plano breve e implementar em etapas, verificando cada etapa. Informar o que foi executado, o que passou nos testes e o que depende de credenciais ou configuração externa.
+
+## 11. Critérios de conclusão
+
+O usuário consegue se cadastrar, criar uma viagem, pesquisar e comparar opções, montar e editar um roteiro diário, visualizar custos e orçamento, salvar o roteiro e acessar links de reserva disponíveis. Pesquisas sem provedores reais configurados devem estar claramente identificadas como demonstração. Ambos os projetos devem executar localmente conforme seus READMEs, com testes essenciais e documentação da API funcionando. GPT e Stripe ficam para uma fase futura.
