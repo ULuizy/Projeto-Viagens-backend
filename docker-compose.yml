@@ -8,6 +8,7 @@ x-backend: &backend
     REDIS_URL: redis://redis:6379/0
   volumes:
     - .:/app
+    - media_data:/app/media
   depends_on:
     db:
       condition: service_healthy
@@ -46,3 +47,4 @@ services:
 
 volumes:
   postgres_data:
+  media_data:  # fotos de perfil no desenvolvimento (em produção use S3/CDN)

@@ -38,6 +38,8 @@ def api_exception_handler(exc, context):
             "message": str(detail.get("detail", detail)) if isinstance(detail, dict) else str(detail),
             "fields": {},
         }
+        # Dados adicionais de erros de negócio (ex.: novo preço em `price_changed`), sempre planos e sem dados pessoais.
+        response.data.update(getattr(exc, "extra", None) or {})
     return response
 
 

@@ -5,14 +5,38 @@ from functools import lru_cache
 from django.conf import settings
 from django.utils.module_loading import import_string
 
+from .catalog import resolve
+
 
 @lru_cache
-def _load(paths):
-    return tuple(import_string(path)() for path in paths)
+def _load(entries):
+    return tuple(import_string(resolve(entry))() for entry in entries)
 
 
 def get_providers():
-    return _load(tuple(settings.SEARCH_PROVIDERS))
+    """
+    Provedores que devem rodar, na ordem configurada.
+
+    - Provedores reais sem credenciais são ignorados.
+    - Os de reserva (is_fallback, ex.: Nominatim) só entram para serviços que nenhum provedor real principal
+      (ex.: Google Places) cobre, para não duplicar os mesmos lugares.
+    - Os de demonstração só entram para serviços que nenhum provedor real ativo cobre,
+      assim os dados fictícios deixam de aparecer à medida que as integrações são ativadas.
+    """
+    configured = [p for p in _load(tuple(settings.SEARCH_PROVIDERS)) if p.is_demo or p.is_configured()]
+    primary = {s for p in configured if not p.is_demo and not p.is_fallback for s in p.services}
+    configured = [p for p in configured if not (p.is_fallback and set(p.services) & primary)]
+    covered = {s for p in configured if not p.is_demo for s in p.services}
+    return [p for p in configured if not (p.is_demo and set(p.services) & covered)]
+
+
+def get_all_providers():
+    """Todos os provedores habilitados (mesmo sem credenciais), para tarefas de manutenção."""
+    return list(_load(tuple(settings.SEARCH_PROVIDERS)))
+
+
+def get_provider(name):
+    return next((p for p in _load(tuple(settings.SEARCH_PROVIDERS)) if p.name == name), None)
 
 
 def clear_cache():

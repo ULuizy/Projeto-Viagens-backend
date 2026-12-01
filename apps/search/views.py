@@ -1,22 +1,27 @@
-from django.http import Http404
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.trips.models import Trip
 
-from .models import SearchJob
+from .models import Offer, SearchJob
+from .providers.base import ProviderError
 from .selectors import HIGHLIGHT_CRITERIA, compare_offers
 from .serializers import (
     OfferFilterSerializer,
     OfferListSerializer,
     OfferSerializer,
     SearchJobSerializer,
+    RouteRequestSerializer,
+    RouteSerializer,
     SearchRequestSerializer,
 )
+from .services import photos, routing
 from .services.search_jobs import start_search
 
 
@@ -77,5 +82,49 @@ class SearchOffersView(APIView):
         params.is_valid(raise_exception=True)
         offers = compare_offers(job, **params.validated_data)
         return Response(
-            {"highlight_criteria": HIGHLIGHT_CRITERIA, "results": OfferSerializer(offers, many=True).data}
+            {"highlight_criteria": HIGHLIGHT_CRITERIA, "results": OfferSerializer(offers, many=True, context={"request": request}).data}
         )
+
+
+@extend_schema(tags=["search"], exclude=True)
+class OfferPhotoView(APIView):
+    """Redireciona para a foto da oferta no fornecedor. Público, mas só com link assinado e com limite de uso."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "photo"
+
+    def get(self, request, pk):
+        if not photos.token_is_valid(request.query_params.get("t", ""), pk):
+            raise Http404
+        offer = get_object_or_404(Offer, pk=pk)
+        try:
+            index = int(request.query_params.get("i", 0))
+            uri = photos.resolve_photo_uri(offer, index, photos.clamp_width(request.query_params.get("w")))
+        except (ProviderError, ValueError):
+            raise Http404 from None
+        response = HttpResponseRedirect(uri)
+        response["Cache-Control"] = "private, max-age=600"
+        return response
+
+
+@extend_schema(tags=["search"])
+class RouteView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "routes"
+
+    @extend_schema(
+        summary="Distância e tempo de deslocamento entre dois pontos",
+        parameters=[RouteRequestSerializer],
+        responses=RouteSerializer,
+        description="Usa os provedores de rota ativos; sem nenhum, devolve estimativa em linha reta (estimated=true).",
+    )
+    def get(self, request):
+        params = RouteRequestSerializer(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        d = params.validated_data
+        result = routing.get_route(
+            (d["origin_lat"], d["origin_lng"]), (d["destination_lat"], d["destination_lng"]), d["mode"]
+        )
+        return Response(RouteSerializer(result.__dict__).data)

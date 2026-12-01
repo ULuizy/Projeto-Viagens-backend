@@ -27,7 +27,9 @@ def build_offer(trip, job, provider, data, retrieved_at):
     if data.price is not None and Decimal(data.price) < 0:
         raise ValueError("preço negativo")
     values = asdict(data)
-    values["booking_url"] = safe_booking_url(values["booking_url"])
+    values["booking_url"] = safe_booking_url(provider.affiliate_url(values["booking_url"]) if values["booking_url"] else "")
+    if provider.affiliate and values["booking_url"]:
+        values["extra"] = {**values["extra"], "affiliate": True}
     values["image_url"] = values["image_url"] if urlparse(values["image_url"]).scheme == "https" else ""
     values["title"] = values["title"][:200]
     return Offer(

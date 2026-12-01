@@ -59,15 +59,26 @@ def execute_search_job(job_id):
     return job
 
 
-def _run_provider(job, provider, query, categories):
+def fetch_items(provider, query, categories):
+    """
+    Consulta um provedor (com cache, retry e cota) e devolve (retrieved_at, items, from_cache).
+
+    Não grava nada no banco: é o ponto de entrada para outros consumidores dos serviços de
+    pesquisa, como o assistente de IA futuro, que não passam por viagens nem por SearchJob.
+    """
     key = cache.cache_key(provider, query, categories)
     cached = cache.get_cached(key)
+    if cached:
+        return cached[0], cached[1], True
+    items = _call_with_retries(provider, query, categories)
+    retrieved_at = timezone.now()
+    cache.set_cached(key, retrieved_at, items, ttl=provider.cache_ttl)
+    return retrieved_at, items, False
+
+
+def _run_provider(job, provider, query, categories):
     try:
-        if cached:
-            retrieved_at, items = cached
-        else:
-            items = _call_with_retries(provider, query, categories)
-            retrieved_at = timezone.now()
+        retrieved_at, items, cached = fetch_items(provider, query, categories)
         offers = [
             build_offer(job.trip, job, provider, item, retrieved_at)
             for item in items
@@ -82,15 +93,13 @@ def _run_provider(job, provider, query, categories):
         _record(job, provider, categories, "error", message="Resposta inválida da fonte.")
         return
 
-    if not cached:
-        cache.set_cached(key, retrieved_at, items)
     replace_provider_offers(job.trip, job, provider, categories, offers)
-    _record(job, provider, categories, "ok", count=len(offers), cached=bool(cached))
+    _record(job, provider, categories, "ok", count=len(offers), cached=cached)
 
 
 def _call_with_retries(provider, query, categories):
     """Repete falhas transitórias com backoff exponencial e número limitado de tentativas."""
-    attempts = max(settings.SEARCH_PROVIDER_MAX_ATTEMPTS, 1)
+    attempts = max(provider.max_attempts or settings.SEARCH_PROVIDER_MAX_ATTEMPTS, 1)
     for attempt in range(1, attempts + 1):
         try:
             return provider.search(query, categories, timeout=settings.SEARCH_PROVIDER_TIMEOUT)

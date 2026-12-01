@@ -10,6 +10,8 @@ class DemoAttractionProvider(BaseProvider):
     name = "demo_attractions"
     label = "Demonstração (atrações fictícias)"
     categories = (Offer.Category.ATTRACTION,)
+    services = ("attraction",)
+    is_demo = True
 
     # (nome, interesses, faixa de preço ou None = gratuito, abre, fecha, minutos)
     OPTIONS = [

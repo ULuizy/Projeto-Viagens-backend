@@ -142,3 +142,39 @@ class Offer(models.Model):
     @property
     def is_free(self):
         return self.price is not None and self.price == 0
+
+
+class ProviderCall(models.Model):
+    """
+    Registro de cada chamada HTTP a um fornecedor externo (consumo e custo).
+
+    Nunca guarda credenciais, URLs com parâmetros, cabeçalhos nem dados do usuário:
+    só o fornecedor, a operação (nome fixo definido no código), o resultado e o tempo.
+    Serve para respeitar cotas diárias e acompanhar o consumo no admin.
+    """
+
+    provider = models.CharField(max_length=60)
+    operation = models.CharField(max_length=80)
+    status_code = models.PositiveSmallIntegerField(null=True, blank=True)
+    ok = models.BooleanField(default=False)
+    duration_ms = models.PositiveIntegerField(default=0)
+    error = models.CharField(max_length=120, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["provider", "created_at"])]
+        verbose_name = "chamada a fornecedor"
+        verbose_name_plural = "chamadas a fornecedores"
+
+    def __str__(self):
+        return f"{self.provider}/{self.operation} {self.status_code or self.error}"
+
+
+class ProviderStatus(ProviderCall):
+    """Atalho do admin para a página 'Estado das APIs' (não cria tabela: usa a de ProviderCall)."""
+
+    class Meta:
+        proxy = True
+        verbose_name = "estado das APIs"
+        verbose_name_plural = "estado das APIs"

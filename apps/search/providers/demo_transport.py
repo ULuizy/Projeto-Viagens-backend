@@ -9,6 +9,7 @@ class DemoTransportProvider(BaseProvider):
     """Base dos provedores de transporte de demonstração (ida e volta)."""
 
     categories = (Offer.Category.TRANSPORT,)
+    is_demo = True
     kind = ""
     preference = ""  # valor de Trip.transport_preference atendido
     company = ""

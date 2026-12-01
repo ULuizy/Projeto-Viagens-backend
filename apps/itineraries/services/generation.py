@@ -4,9 +4,11 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils.dateparse import parse_datetime
 
 from apps.search.models import Offer
 from apps.search.pricing import default_quantity, estimate_total
+from apps.search.providers.registry import get_providers
 
 from ..models import Itinerary, ItineraryDay, ItineraryItem
 from .timeutils import from_minutes as _time
@@ -39,12 +41,23 @@ def _cheapest(offers):
 
 
 def _pick_transport(trip, direction):
-    qs = trip.offers.filter(category=Offer.Category.TRANSPORT, direction=direction)
+    job = next((j for j in trip.search_jobs.all() if Offer.Category.TRANSPORT in j.categories), None)
+    if not job:
+        return None
+    qs = trip.offers.filter(category=Offer.Category.TRANSPORT, direction=direction, search_job=job,
+                            provider__in=[provider.name for provider in get_providers()],
+                            departure_at__isnull=False, arrival_at__isnull=False)
     if trip.transport_preference == "plane":
         qs = qs.filter(kind=Offer.Kind.FLIGHT)
     elif trip.transport_preference == "bus":
         qs = qs.filter(kind=Offer.Kind.BUS)
     return _cheapest(_priced(qs, trip))
+
+
+def _transport_times(offer):
+    departure = parse_datetime(offer.extra.get("departure_local", ""))
+    arrival = parse_datetime(offer.extra.get("arrival_local", ""))
+    return departure or _local(offer.departure_at), arrival or _local(offer.arrival_at)
 
 
 def _pick_accommodation(trip, available_budget):
@@ -109,14 +122,14 @@ def generate_itinerary(trip, name=""):
 
     outbound = _pick_transport(trip, Offer.Direction.OUTBOUND)
     if outbound:
-        dep, arr = _local(outbound.departure_at), _local(outbound.arrival_at)
+        dep, arr = _transport_times(outbound)
         same_day = arr.date() == days[0].date
         add(days[0], outbound, _minutes(dep.time()), _minutes(arr.time()) if same_day else None)
         windows[days[0].pk][0] = _minutes(arr.time()) + ARRIVAL_BUFFER if same_day else DAY_END
 
     return_trip = _pick_transport(trip, Offer.Direction.RETURN)
     if return_trip:
-        dep, arr = _local(return_trip.departure_at), _local(return_trip.arrival_at)
+        dep, arr = _transport_times(return_trip)
         last_day = days[-1]
         windows[last_day.pk][1] = min(
             windows[last_day.pk][1], _minutes(dep.time()) - DEPARTURE_BUFFER.get(return_trip.kind, 120)
@@ -137,7 +150,7 @@ def generate_itinerary(trip, name=""):
     _plan_activities(trip, days, windows, remaining, add)
 
     if return_item_day:
-        dep, arr = _local(return_trip.departure_at), _local(return_trip.arrival_at)
+        dep, arr = _transport_times(return_trip)
         positions[return_item_day.pk] += 1
         _add(
             return_item_day,

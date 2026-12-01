@@ -34,10 +34,12 @@ def get_cached(key):
         return None
 
 
-def set_cached(key, retrieved_at, items):
-    if settings.SEARCH_CACHE_TTL <= 0:
+def set_cached(key, retrieved_at, items, ttl=None):
+    """ttl=None usa SEARCH_CACHE_TTL; 0 desliga o cache (fornecedores que proíbem guardar o conteúdo)."""
+    ttl = settings.SEARCH_CACHE_TTL if ttl is None else ttl
+    if ttl <= 0:
         return
     try:
-        cache.set(key, (retrieved_at, items), timeout=settings.SEARCH_CACHE_TTL)
+        cache.set(key, (retrieved_at, items), timeout=ttl)
     except Exception:  # noqa: BLE001
         logger.warning("Cache indisponível ao gravar %s", key, exc_info=True)

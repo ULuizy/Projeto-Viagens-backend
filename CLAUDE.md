@@ -49,7 +49,7 @@ Este repositório contém apenas o backend (API). A interface fica em `../travel
 - Permitir selecionar, remover e reorganizar itens.
 - Calcular custos de transporte, hospedagem, alimentação e passeios, total da viagem, custo por pessoa e saldo do orçamento.
 - Informar valores desconhecidos, estimativas e conflitos de horário; não tratar custos desconhecidos como zero.
-- Salvar e editar o roteiro com links para os fornecedores. Não realizar reservas ou pagamentos no MVP.
+- Salvar e editar o roteiro com links para os fornecedores. As passagens aéreas são comparadas com dados da SerpApi (Google Flights); quando houver link disponível, a compra é concluída no fornecedor.
 
 ## 5. Arquitetura do backend
 
@@ -94,6 +94,41 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
 - Se faltarem credenciais, usar adaptadores de demonstração claramente sinalizados na API e na interface; documentar a limitação e como ativar um provedor real.
 - Respeitar limites de chamadas, regras de cache, condições de tarifas, taxas e número de viajantes. Não confundir diária com total.
 - Manter chaves exclusivamente no backend, em variáveis de ambiente.
+
+### Integrações implementadas e regras de operação
+
+- **Provedores** (`search/providers/<categoria>/<fornecedor>.py`): subclasses de `HttpProvider` registradas por
+  apelido em `providers/catalog.py` e habilitadas individualmente em `SEARCH_PROVIDERS`. Integrados: Google Places
+  (New), OpenStreetMap (Nominatim + Overpass), SerpApi (Google Flights), Google Routes e OSRM. Pendentes de contrato
+  (estrutura pronta, sem chamadas): Booking.com Demand API, Busbud, ClickBus e Buson. Nunca inventar endpoints,
+  respostas ou campos de APIs sem documentação ou acesso.
+- **Perfil e fornecedores ligados:** `PROVIDER_PROFILE=test` (padrão) usa limites diários baixos nas APIs pagas, dentro das
+  cotas gratuitas; `production` usa os de operação. Google Places tem cota própria para fotos. O OpenStreetMap
+  (`osm_*`) está pronto, mas **desligado por padrão** (o Overpass público recusa uso automatizado): só ligar com
+  `OVERPASS_URL` próprio. Não baixar nem subir infraestrutura pesada sem pedido do usuário.
+- **Real x demonstração:** provedor real sem credenciais é ignorado; o de demonstração só atende o serviço (voo,
+  ônibus, hospedagem, restaurante, atração) que nenhum provedor real ativo cobre. Dados reais e fictícios não se
+  misturam. Toda oferta traz fonte, data da consulta e `data_kind` (`real`, `estimate`, `demo`); preço desconhecido
+  é `null`, nunca zero nem inventado.
+- **Controle de custo e segurança:** todas as chamadas externas passam por `search/services/http.py` (timeout,
+  retry limitado com backoff, tradução de erros, cota diária por fornecedor em `PROVIDER_DAILY_LIMITS`, intervalo
+  mínimo e log de consumo em `ProviderCall`, sem credenciais). Chaves só no backend (`.env`, documentadas em
+  `.env.example`). Priorizar serviços gratuitos ou com franquia gratuita.
+- **Termos dos fornecedores:** `cache_ttl` e `retention_days` por provedor refletem o que o fornecedor permite
+  (Google: sem cache, retenção de 30 dias via `manage.py purge_provider_data`; Nominatim: 1 req/s, User-Agent
+  identificado e **sem autocompletar**; OSM exibe atribuição ODbL). Reconferir os termos antes de cada integração.
+- **Fotos:** cada lugar tem uma galeria de 1 a `PLACE_PHOTOS_MAX` fotos (`images` na API), vindas das APIs: Google
+  Places (links assinados e temporários em `/api/v1/offers/{id}/photo/?i=`, sem expor a chave) e Wikimedia Commons
+  (grátis; só fotos do próprio lugar, nunca de outro). Toda foto exibe o crédito.
+- **Passagens aéreas:** comparar todas as companhias retornadas pela SerpApi, indicando preço, fonte e data. A compra é externa quando houver link disponível; não prometer emissão dentro do sistema.
+- **Arquivos enviados (foto de perfil):** sempre pelo storage padrão do Django (`local` em desenvolvimento, `s3`/CDN em
+  produção), nunca em disco do servidor da API. Reprocessar o upload (WebP em vários tamanhos, sem EXIF), validar por
+  decodificação, nomes com hash do conteúdo e cache imutável. Apagar os arquivos ao remover a foto ou excluir a conta (LGPD).
+- **Rotas:** `services/routing.py` (Google Routes, OSRM) com fallback em linha reta sinalizado como estimativa.
+- **Afiliados:** `BaseProvider.affiliate_url()` e `affiliate = True`; a API expõe `is_affiliate` e a interface
+  identifica o link de parceiro.
+- **Preparado para o assistente de IA:** `fetch_items()`, `get_route()`, `compare_offers()` e os serviços de
+  roteiro funcionam sem HTTP/`SearchJob`. GPT e Stripe continuam fora do escopo atual.
 
 ## 8. Monetização e evolução
 

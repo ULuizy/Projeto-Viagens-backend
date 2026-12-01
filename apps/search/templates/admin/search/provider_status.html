@@ -1,0 +1,49 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Início</a> &rsaquo; <a href="{% url 'admin:app_list' app_label='search' %}">Search</a> &rsaquo; {{ title }}</div>
+{% endblock %}
+{% block content %}
+<p>
+  Estado calculado pela configuração e pelo log de chamadas, sem fazer nenhuma consulta nova (custo zero). O botão <strong>Testar conexão</strong> faz uma única chamada mínima à API (conta na cota diária).
+  As chaves nunca são exibidas: só se estão definidas. Para ligar ou desligar, edite <code>SEARCH_PROVIDERS</code> e as
+  credenciais no <code>.env</code> e reinicie. Atualizado em {{ now|date:"d/m/Y H:i:s" }}.
+</p>
+<table style="width:100%">
+  <thead>
+    <tr>
+      <th>API</th><th>Estado</th><th>Credenciais</th><th>Consumo hoje</th><th>Últimas 24 h</th><th>Última chamada</th><th>Último erro</th><th>Teste</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for api in apis %}
+    <tr>
+      <td>
+        <strong>{{ api.label }}</strong><br>
+        {% if api.description %}<small style="display:block;max-width:26em;margin:2px 0 4px">{{ api.description }}</small>{% endif %}
+        <small>{% for alias, enabled in api.providers %}<span title="{% if enabled %}habilitado{% else %}desabilitado em SEARCH_PROVIDERS / ROUTING_PROVIDERS{% endif %}" style="{% if not enabled %}opacity:.5;text-decoration:line-through{% endif %}">{{ alias }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</small>
+      </td>
+      <td><span style="display:inline-block;padding:2px 8px;border-radius:10px;color:#fff;font-weight:600;background:{{ api.state.1|default:'gray' }}">{{ api.state.0 }}</span></td>
+      <td>
+        {% for name, ok in api.credentials %}
+          <code>{{ name }}</code> {% if ok %}<span style="color:green">&#10004; definida</span>{% else %}<span style="color:#b00">&#10008; ausente</span>{% endif %}<br>
+        {% empty %}<small>não exige</small>{% endfor %}
+      </td>
+      <td>{{ api.calls_today }}{% if api.daily_limit %} / {{ api.daily_limit }}{% else %} <small>(sem limite)</small>{% endif %}</td>
+      <td>{{ api.ok_24h }} ok · {{ api.failed_24h }} com falha</td>
+      <td>
+        {% if api.last_call %}{{ api.last_call.created_at|date:"d/m H:i:s" }}<br>
+        <small>{{ api.last_call.operation }} · {% if api.last_call.ok %}ok{% else %}falhou{% endif %}{% if api.last_call.status_code %} · HTTP {{ api.last_call.status_code }}{% endif %} · {{ api.last_call.duration_ms }} ms</small>
+        {% else %}<small>nunca</small>{% endif %}
+      </td>
+      <td>{% if api.last_error_text %}{{ api.last_error_text }}<br><small>{{ api.last_error_at|date:"d/m H:i" }}</small>{% else %}<small>nenhum</small>{% endif %}</td>
+      <td>
+        {% if api.can_test %}
+        <form method="post" action="{% url 'admin:search_providerstatus_test' api.api %}">{% csrf_token %}<input type="submit" value="Testar conexão" title="Faz uma chamada mínima à API"></form>
+        {% else %}<small title="Sem acesso/documentação: nenhuma chamada é feita">indisponível</small>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p><a href="{% url 'admin:search_providercall_changelist' %}">Ver o log completo de chamadas &rarr;</a></p>
+{% endblock %}

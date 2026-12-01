@@ -6,4 +6,6 @@ urlpatterns = [
     path("trips/<int:trip_pk>/search/", views.TripSearchView.as_view(), name="trip-search"),
     path("search/<int:pk>/", views.SearchJobView.as_view(), name="search-job"),
     path("search/<int:pk>/offers/", views.SearchOffersView.as_view(), name="search-offers"),
+    path("routes/", views.RouteView.as_view(), name="route"),
+    path("offers/<int:pk>/photo/", views.OfferPhotoView.as_view(), name="offer-photo"),
 ]

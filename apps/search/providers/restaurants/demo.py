@@ -9,6 +9,8 @@ class DemoRestaurantProvider(BaseProvider):
     name = "demo_restaurants"
     label = "Demonstração (restaurantes fictícios)"
     categories = (Offer.Category.RESTAURANT,)
+    services = ("restaurant",)
+    is_demo = True
 
     CUISINES = [
         "Brasileira", "Italiana", "Japonesa", "Frutos do mar", "Vegetariana",

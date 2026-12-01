@@ -7,7 +7,7 @@ from apps.itineraries.services.costs import cost_summary, itinerary_items
 from apps.itineraries.services.editing import add_offer, move_item, remove_item, update_item
 from apps.itineraries.services.generation import create_itinerary, generate_itinerary
 from apps.itineraries.services.travel import DEFAULT_TRAVEL_MINUTES, travel_minutes
-from apps.search.models import Offer
+from apps.search.models import Offer, SearchJob
 from common.testing import PASSWORD, APITestBase, make_trip, make_user
 
 
@@ -110,6 +110,25 @@ class GenerateItineraryTests(APITestBase):
         used = set(ItineraryItem.objects.filter(day__itinerary=itinerary).values_list("offer_id", flat=True))
         self.run_search(self.trip)
         self.assertEqual(set(Offer.objects.filter(pk__in=used).values_list("pk", flat=True)), used)
+
+    def test_transport_uses_latest_transport_search_and_ignores_incomplete_times(self):
+        old = generate_itinerary(self.trip)
+        used = ItineraryItem.objects.filter(day__itinerary=old, offer__category="transport").values_list("offer_id", flat=True)
+        self.run_search(self.trip, ["transport"])
+        # Pesquisa de outra categoria não invalida a última pesquisa de transporte.
+        self.run_search(self.trip, ["attraction"])
+        latest = next(j for j in self.trip.search_jobs.all() if "transport" in j.categories)
+        latest.offers.filter(category="transport", direction="outbound").update(arrival_at=None)
+        generated = generate_itinerary(self.trip)
+        transports = ItineraryItem.objects.filter(day__itinerary=generated, offer__category="transport")
+        self.assertFalse(transports.filter(offer_id__in=used).exists())
+        self.assertFalse(transports.filter(offer__direction="outbound").exists())
+        self.assertTrue(transports.filter(offer__direction="return", offer__search_job=latest).exists())
+
+    def test_failed_transport_search_does_not_reuse_previous_offers(self):
+        SearchJob.objects.create(trip=self.trip, categories=["transport"], status=SearchJob.Status.FAILED)
+        generated = generate_itinerary(self.trip)
+        self.assertFalse(ItineraryItem.objects.filter(day__itinerary=generated, offer__category="transport").exists())
 
     def test_deleting_trip_removes_everything(self):
         generate_itinerary(self.trip)

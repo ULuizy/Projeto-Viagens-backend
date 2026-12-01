@@ -7,6 +7,8 @@ class DemoAccommodationProvider(BaseProvider):
     name = "demo_accommodations"
     label = "Demonstração (hospedagem fictícia)"
     categories = (Offer.Category.ACCOMMODATION,)
+    services = ("accommodation",)
+    is_demo = True
 
     OPTIONS = [
         (Offer.Kind.HOTEL, "Hotel Exemplo Centro", (250, 650)),

@@ -108,6 +108,67 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/auth/me/avatar/:
+    post:
+      operationId: auth_me_avatar_create
+      description: Reencoda a imagem em WebP quadrado (96/256/512 px), remove metadados
+        (EXIF/GPS) e substitui a foto anterior. Aceita JPEG, PNG e WebP de até 5 MB.
+      summary: Enviar foto de perfil
+      tags:
+      - auth
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AvatarUploadRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+    put:
+      operationId: auth_me_avatar_update
+      description: Reencoda a imagem em WebP quadrado (96/256/512 px), remove metadados
+        (EXIF/GPS) e substitui a foto anterior. Aceita JPEG, PNG e WebP de até 5 MB.
+      summary: Enviar foto de perfil
+      tags:
+      - auth
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AvatarUploadRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+    delete:
+      operationId: auth_me_avatar_destroy
+      description: 'Foto de perfil do próprio usuário (sempre a do usuário autenticado:
+        não há id na rota).'
+      summary: Remover foto de perfil
+      tags:
+      - auth
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
   /api/v1/auth/refresh/:
     post:
       operationId: auth_refresh_create
@@ -489,6 +550,68 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/routes/:
+    get:
+      operationId: routes_retrieve
+      description: Usa os provedores de rota ativos; sem nenhum, devolve estimativa
+        em linha reta (estimated=true).
+      summary: Distância e tempo de deslocamento entre dois pontos
+      parameters:
+      - in: query
+        name: destination_lat
+        schema:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+        required: true
+      - in: query
+        name: destination_lng
+        schema:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+        required: true
+      - in: query
+        name: mode
+        schema:
+          enum:
+          - drive
+          - walk
+          type: string
+          default: drive
+          minLength: 1
+        description: |-
+          * `drive` - drive
+          * `walk` - walk
+      - in: query
+        name: origin_lat
+        schema:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+        required: true
+      - in: query
+        name: origin_lng
+        schema:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+        required: true
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+          description: ''
   /api/v1/search/{id}/:
     get:
       operationId: search_retrieve
@@ -933,6 +1056,15 @@ components:
       required:
       - access
       - user
+    AvatarUploadRequest:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Foto JPEG, PNG ou WebP de até 5 MB (até 25 megapixels).
+      required:
+      - file
     BlankEnum:
       enum:
       - ''
@@ -1178,9 +1310,8 @@ components:
           readOnly: true
         number:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           title: Dia
         date:
           type: string
@@ -1204,9 +1335,8 @@ components:
           readOnly: true
         number:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           title: Dia
         date:
           type: string
@@ -1221,9 +1351,8 @@ components:
       properties:
         number:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 32767
           minimum: 0
-          format: int64
           title: Dia
         date:
           type: string
@@ -1415,11 +1544,15 @@ components:
       - search_completed
       - search_partial
       - search_failed
+      - booking_confirmed
+      - booking_attention
       type: string
       description: |-
         * `search_completed` - Pesquisa concluída
         * `search_partial` - Pesquisa concluída com falhas
         * `search_failed` - Pesquisa falhou
+        * `booking_confirmed` - Passagem confirmada
+        * `booking_attention` - Passagem requer atenção
     NotificationList:
       type: object
       properties:
@@ -1455,6 +1588,42 @@ components:
           readOnly: true
         is_stale:
           type: boolean
+          readOnly: true
+        image_url:
+          type: string
+          readOnly: true
+          description: Primeira foto (atalho para images[0].url).
+        image_credit:
+          type: string
+          readOnly: true
+          description: Crédito da primeira foto.
+        image_credit_url:
+          type: string
+          readOnly: true
+        images:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: string
+          readOnly: true
+          description: 'Galeria: 1 a PLACE_PHOTOS_MAX fotos com crédito, na ordem
+            de exibição.'
+        is_affiliate:
+          type: boolean
+          readOnly: true
+          description: O link de reserva gera comissão (link de parceiro).
+        departure_local:
+          type: string
+          readOnly: true
+        arrival_local:
+          type: string
+          readOnly: true
+        departure_airport:
+          type: string
+          readOnly: true
+        arrival_airport:
+          type: string
           readOnly: true
         category:
           $ref: '#/components/schemas/OfferCategoryEnum'
@@ -1504,9 +1673,8 @@ components:
           nullable: true
         rating_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         address:
           type: string
@@ -1538,9 +1706,8 @@ components:
           nullable: true
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         opens_at:
           type: string
@@ -1552,9 +1719,8 @@ components:
           nullable: true
         visit_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           title: Tempo médio de visita
         cuisine:
@@ -1570,14 +1736,6 @@ components:
             maxLength: 500
           - type: string
             maxLength: 0
-        image_url:
-          title: Foto
-          oneOf:
-          - type: string
-            format: uri
-            maxLength: 500
-          - type: string
-            maxLength: 0
         retrieved_at:
           type: string
           format: date-time
@@ -1586,11 +1744,20 @@ components:
           type: integer
           nullable: true
       required:
+      - arrival_airport
+      - arrival_local
       - category
       - data_kind
+      - departure_airport
+      - departure_local
       - estimated_total
       - highlights
       - id
+      - image_credit
+      - image_credit_url
+      - image_url
+      - images
+      - is_affiliate
       - is_stale
       - kind
       - provider
@@ -1700,9 +1867,8 @@ components:
           nullable: true
         rating_count:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         address:
           type: string
@@ -1734,9 +1900,8 @@ components:
           nullable: true
         duration_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
         opens_at:
           type: string
@@ -1748,9 +1913,8 @@ components:
           nullable: true
         visit_minutes:
           type: integer
-          maximum: 9223372036854775807
+          maximum: 2147483647
           minimum: 0
-          format: int64
           nullable: true
           title: Tempo médio de visita
         cuisine:
@@ -1760,14 +1924,6 @@ components:
         tags: {}
         booking_url:
           title: Link de compra/reserva
-          oneOf:
-          - type: string
-            format: uri
-            maxLength: 500
-          - type: string
-            maxLength: 0
-        image_url:
-          title: Foto
           oneOf:
           - type: string
             format: uri
@@ -2022,6 +2178,24 @@ components:
       - email
       - password
       - username
+    Route:
+      type: object
+      properties:
+        distance_m:
+          type: integer
+        duration_s:
+          type: integer
+        provider:
+          type: string
+          description: Fonte da rota ou 'estimate' (linha reta com fator de desvio).
+        estimated:
+          type: boolean
+          description: True quando não é uma rota real, só uma estimativa.
+      required:
+      - distance_m
+      - duration_s
+      - estimated
+      - provider
     SearchJob:
       type: object
       properties:
@@ -2279,7 +2453,16 @@ components:
           format: date-time
           readOnly: true
           title: Data de registro
+        avatar:
+          type: object
+          additionalProperties:
+            type: string
+          nullable: true
+          readOnly: true
+          description: 'Foto de perfil em 3 tamanhos ({''96'': url, ''256'': url,
+            ''512'': url}) ou null. As URLs são imutáveis (hash no nome).'
       required:
+      - avatar
       - date_joined
       - email
       - id

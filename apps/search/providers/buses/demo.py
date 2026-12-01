@@ -6,6 +6,7 @@ class DemoBusProvider(DemoTransportProvider):
     name = "demo_buses"
     label = "Demonstração (ônibus fictícios)"
     kind = Offer.Kind.BUS
+    services = ("bus",)
     preference = "bus"
     company = "Viação Demo"
     options = 3

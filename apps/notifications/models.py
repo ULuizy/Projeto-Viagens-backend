@@ -9,6 +9,8 @@ class Notification(models.Model):
         SEARCH_COMPLETED = "search_completed", "Pesquisa concluída"
         SEARCH_PARTIAL = "search_partial", "Pesquisa concluída com falhas"
         SEARCH_FAILED = "search_failed", "Pesquisa falhou"
+        BOOKING_CONFIRMED = "booking_confirmed", "Passagem confirmada"
+        BOOKING_ATTENTION = "booking_attention", "Passagem requer atenção"
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
     kind = models.CharField(max_length=30, choices=Kind.choices)

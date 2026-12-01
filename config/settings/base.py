@@ -108,6 +108,38 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# --- Arquivos enviados (fotos de perfil) ------------------------------------
+# local (padrão, desenvolvimento): disco em MEDIA_ROOT. s3 (produção): S3, Cloudflare R2, MinIO etc., com CDN opcional.
+# A API fica sem estado: várias réplicas compartilham o mesmo bucket. Credenciais só por variáveis de ambiente.
+MEDIA_STORAGE = env("MEDIA_STORAGE", "local")
+MEDIA_ROOT = Path(env("MEDIA_ROOT", str(BASE_DIR / "media")))
+MEDIA_URL = "/media/"
+if MEDIA_STORAGE not in ("local", "s3"):
+    raise ValueError("MEDIA_STORAGE deve ser 'local' ou 's3'.")
+_default_storage = {"BACKEND": "django.core.files.storage.FileSystemStorage"}
+if MEDIA_STORAGE == "s3":
+    if not env("AWS_STORAGE_BUCKET_NAME"):
+        raise ValueError("MEDIA_STORAGE=s3 exige AWS_STORAGE_BUCKET_NAME.")
+    _default_storage = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": env("AWS_STORAGE_BUCKET_NAME"),
+            "region_name": env("AWS_S3_REGION_NAME") or None,
+            "endpoint_url": env("AWS_S3_ENDPOINT_URL") or None,  # R2/MinIO; vazio = AWS
+            "access_key": env("AWS_ACCESS_KEY_ID") or None,  # vazio = credenciais do ambiente/IAM
+            "secret_key": env("AWS_SECRET_ACCESS_KEY") or None,
+            "custom_domain": env("MEDIA_CDN_DOMAIN") or None,  # ex.: cdn.seudominio.com.br
+            "querystring_auth": False,  # URL pública estável (fotos têm hash no nome e são imutáveis)
+            "default_acl": None,
+            "file_overwrite": False,
+            "object_parameters": {"CacheControl": "public, max-age=31536000, immutable"},
+        },
+    }
+STORAGES = {
+    "default": _default_storage,
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # --- API -------------------------------------------------------------------
@@ -128,6 +160,9 @@ REST_FRAMEWORK = {
         "auth": "10/minute",  # login e cadastro (freia tentativas de senha)
         "auth_refresh": "60/minute",  # renovação: acontece a cada abertura/recarga do app
         "search": "20/minute",
+        "avatar": "10/minute",  # envio/remoção de foto de perfil (reprocessa a imagem)
+        "photo": "120/minute",  # fotos de fornecedores (cada uma pode custar uma chamada)
+        "routes": "60/minute",
     },
 }
 
@@ -180,15 +215,60 @@ SPECTACULAR_SETTINGS = {
 
 # --- Pesquisa e Celery ---------------------------------------------------------
 
-# Provedores ativos (caminhos de classe separados por vírgula). Padrão: demonstração.
+# Provedores habilitados, em ordem: apelidos do catálogo (apps/search/providers/catalog.py) ou caminhos
+# de classe, separados por vírgula. Provedores reais sem credenciais são ignorados e os de demonstração
+# só atendem os serviços que nenhum provedor real ativo cobre. Remova um item para desativar o fornecedor.
+# nominatim_* (OpenStreetMap, grátis) é reserva do Google: só roda enquanto o Google não estiver ativo.
+# osm_* (Overpass) está PREPARADO mas desligado por padrão: o Overpass público recusa uso automatizado. Ligue-o ao
+# ter um servidor próprio (OVERPASS_URL); veja o README.
 SEARCH_PROVIDERS = env_list(
     "SEARCH_PROVIDERS",
-    "apps.search.providers.flights.demo.DemoFlightProvider,"
-    "apps.search.providers.buses.demo.DemoBusProvider,"
-    "apps.search.providers.accommodations.demo.DemoAccommodationProvider,"
-    "apps.search.providers.restaurants.demo.DemoRestaurantProvider,"
-    "apps.search.providers.attractions.demo.DemoAttractionProvider",
+    "google_places_restaurants,google_places_attractions,google_places_accommodations,"
+    "nominatim_restaurants,nominatim_attractions,nominatim_accommodations,"
+    "serpapi_flights,"
+    "booking_accommodations,busbud_buses,clickbus_buses,buson_buses,"
+    "demo_flights,demo_buses,demo_accommodations,demo_restaurants,demo_attractions",
 )
+
+# Credenciais e opções dos fornecedores. Só existem no backend, lidas do ambiente (.env), nunca versionadas.
+GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY")  # Places API (New) e Routes API
+# Campos pedidos ao Google: define o SKU cobrado. Pro = sem avaliações; Enterprise = com avaliações e faixa de preço.
+GOOGLE_PLACES_TIER = env("GOOGLE_PLACES_TIER", "enterprise")  # "pro" ou "enterprise"
+OSM_CONTACT = env("OSM_CONTACT")  # e-mail ou URL do responsável: exigido pela política do Nominatim (User-Agent)
+NOMINATIM_URL = env("NOMINATIM_URL", "https://nominatim.openstreetmap.org")
+# Um ou mais servidores Overpass, separados por vírgula: se um falhar, tenta o próximo. O público é instável sob carga.
+OVERPASS_URLS = env_list("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
+OSRM_URL = env("OSRM_URL")  # ex.: https://router.project-osrm.org (servidor de demonstração, uso leve)
+SERPAPI_API_KEY = env("SERPAPI_API_KEY")
+BOOKING_API_KEY = env("BOOKING_API_KEY")  # Demand API: exige contrato de Managed Affiliate Partner
+BOOKING_AFFILIATE_ID = env("BOOKING_AFFILIATE_ID")
+BUSBUD_TOKEN = env("BUSBUD_TOKEN")
+CLICKBUS_API_KEY = env("CLICKBUS_API_KEY")
+BUSON_API_KEY = env("BUSON_API_KEY")
+
+# Perfil de uso das APIs pagas. "test" (padrão): limites baixos, para ficar dentro das cotas gratuitas mensais
+# (30 chamadas/dia x 30 dias = 900). "production": limites de operação real. Valores explícitos em
+# PROVIDER_DAILY_LIMITS sempre prevalecem. O perfil só define limites: a chave e o resto vêm do .env.
+PROVIDER_PROFILE = env("PROVIDER_PROFILE", "test")
+_PROFILE_LIMITS = {
+    "test": "google_places=30,google_places_photos=30,google_routes=30,serpapi=50,nominatim=1000,wikimedia_commons=500",
+    "production": "google_places=300,google_places_photos=1500,google_routes=300,serpapi=200,nominatim=5000,wikimedia_commons=5000",
+}
+if PROVIDER_PROFILE not in _PROFILE_LIMITS:
+    raise ValueError("PROVIDER_PROFILE deve ser 'test' ou 'production'.")
+# Controle de custo: máximo de chamadas por dia por fornecedor, "nome=limite,...". Sem limite = ilimitado.
+PROVIDER_DAILY_LIMITS = {
+    name.strip(): int(limit)
+    for name, _, limit in (item.partition("=") for item in env_list("PROVIDER_DAILY_LIMITS", _PROFILE_LIMITS[PROVIDER_PROFILE]))
+    if limit.strip().isdigit()
+}
+# Fotos por lugar (galeria). Google: cada foto exibida é uma consulta faturável, com cota própria.
+PLACE_PHOTOS_MAX = env_int("PLACE_PHOTOS_MAX", 3)
+WIKIMEDIA_PHOTOS = env_bool("WIKIMEDIA_PHOTOS", True)  # completa fotos dos lugares do OSM com o Wikimedia Commons (grátis)
+WIKIMEDIA_LOOKUPS_PER_SEARCH = env_int("WIKIMEDIA_LOOKUPS_PER_SEARCH", 20)  # lugares consultados por pesquisa
+PROVIDER_PHOTO_URL_TTL = env_int("PROVIDER_PHOTO_URL_TTL", 6 * 3600)  # validade do link assinado das fotos
+ROUTING_PROVIDERS = env_list("ROUTING_PROVIDERS", "google_routes,osrm")
+ITINERARY_ROUTING = env_bool("ITINERARY_ROUTING", False)  # usa rotas reais (e não estimativa) ao montar roteiros
 SEARCH_PROVIDER_TIMEOUT = env_int("SEARCH_PROVIDER_TIMEOUT", 15)
 SEARCH_PROVIDER_MAX_ATTEMPTS = env_int("SEARCH_PROVIDER_MAX_ATTEMPTS", 3)
 SEARCH_PROVIDER_BACKOFF_SECONDS = env_int("SEARCH_PROVIDER_BACKOFF_SECONDS", 2)

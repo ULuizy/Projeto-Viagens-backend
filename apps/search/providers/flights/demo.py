@@ -6,6 +6,7 @@ class DemoFlightProvider(DemoTransportProvider):
     name = "demo_flights"
     label = "Demonstração (voos fictícios)"
     kind = Offer.Kind.FLIGHT
+    services = ("flight",)
     preference = "plane"
     company = "Companhia Aérea Demo"
     options = 4

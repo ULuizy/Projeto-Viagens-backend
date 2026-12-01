@@ -1,15 +1,17 @@
 from django.contrib.auth import get_user_model
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
-from rest_framework import permissions, status
+from rest_framework import permissions, serializers, status
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from . import services
+from . import avatars, services
 from .serializers import (
     AuthResponseSerializer,
+    AvatarUploadSerializer,
     LoginSerializer,
     RefreshRequestSerializer,
     RegisterSerializer,
@@ -112,7 +114,7 @@ class LogoutView(AuthThrottleMixin, APIView):
 class MeView(APIView):
     @extend_schema(responses=UserSerializer)
     def get(self, request):
-        return Response(UserSerializer(request.user).data)
+        return Response(UserSerializer(request.user, context={"request": request}).data)
 
     @extend_schema(
         responses={204: None},
@@ -125,3 +127,37 @@ class MeView(APIView):
         response = Response(status=status.HTTP_204_NO_CONTENT)
         services.clear_refresh_cookie(response)
         return response
+
+
+@extend_schema(tags=["auth"])
+class AvatarView(APIView):
+    """Foto de perfil do próprio usuário (sempre a do usuário autenticado: não há id na rota)."""
+
+    parser_classes = [MultiPartParser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "avatar"
+
+    @extend_schema(
+        summary="Enviar foto de perfil",
+        request={"multipart/form-data": AvatarUploadSerializer},
+        responses={200: UserSerializer},
+        description=(
+            "Reencoda a imagem em WebP quadrado (96/256/512 px), remove metadados (EXIF/GPS) e substitui a foto anterior. "
+            "Aceita JPEG, PNG e WebP de até 5 MB."
+        ),
+    )
+    def post(self, request):
+        payload = AvatarUploadSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        try:
+            avatars.save(request.user, payload.validated_data["file"])
+        except avatars.AvatarError as exc:
+            raise serializers.ValidationError({"file": [str(exc)]}) from None
+        return Response(UserSerializer(request.user, context={"request": request}).data)
+
+    put = post
+
+    @extend_schema(summary="Remover foto de perfil", responses={200: UserSerializer})
+    def delete(self, request):
+        avatars.remove(request.user)
+        return Response(UserSerializer(request.user, context={"request": request}).data)

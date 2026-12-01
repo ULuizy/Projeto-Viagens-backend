@@ -93,7 +93,7 @@ class ItineraryViewSet(
         payload.is_valid(raise_exception=True)
         data = dict(payload.validated_data)
         item = add_offer(data.pop("day"), data.pop("offer"), **data)
-        return Response(ItineraryItemSerializer(item).data, status=status.HTTP_201_CREATED)
+        return Response(ItineraryItemSerializer(item, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
 
 @extend_schema(tags=["itineraries"])

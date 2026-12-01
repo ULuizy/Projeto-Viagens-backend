@@ -24,7 +24,7 @@ class FavoriteListView(generics.ListAPIView):
         payload = FavoriteCreateSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         favorite, created = add_favorite(request.user, payload.validated_data["offer"])
-        return Response(FavoriteSerializer(favorite).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+        return Response(FavoriteSerializer(favorite, context={"request": request}).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
 @extend_schema(tags=["favorites"])

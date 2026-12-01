@@ -11,7 +11,7 @@ RUN pip install -r requirements.txt
 
 COPY . .
 
-RUN useradd --create-home appuser && chown -R appuser /app
+RUN useradd --create-home appuser && mkdir -p /app/media && chown -R appuser /app
 USER appuser
 
 EXPOSE 8010
