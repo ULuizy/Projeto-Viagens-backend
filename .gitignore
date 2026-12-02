@@ -20,3 +20,6 @@ media/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Respostas brutas das APIs (amostras locais; não versionar: termos dos fornecedores)
+api_*.json

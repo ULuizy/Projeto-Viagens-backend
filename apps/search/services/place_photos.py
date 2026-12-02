@@ -1,7 +1,7 @@
 """
-Completa as fotos dos lugares do OpenStreetMap com o Wikimedia Commons (gratuito).
+Completa com o Wikimedia Commons (gratuito) as fotos dos lugares do OpenStreetMap e das atrações do Google sem foto.
 
-Roda dentro dos provedores OSM/Nominatim, depois de montar as ofertas. Fotos são opcionais: qualquer falha é
+Roda dentro desses provedores, depois de montar as ofertas. Fotos são opcionais: qualquer falha é
 ignorada e nunca derruba a pesquisa. Limites de custo/tempo: no máximo WIKIMEDIA_LOOKUPS_PER_SEARCH lugares por
 pesquisa (1 chamada cada, com cota diária própria) e cache de 7 dias por lugar.
 """
@@ -24,7 +24,7 @@ def _key(offer):
     category = offer.extra.get("commons_category", "")
     where = f"{float(offer.latitude):.4f},{float(offer.longitude):.4f}" if offer.latitude is not None else ""
     raw = f"{category}|{where}|{offer.title.lower()}|{settings.PLACE_PHOTOS_MAX}"
-    return "place-photos:v1:" + hashlib.sha256(raw.encode()).hexdigest()
+    return "place-photos:v2:" + hashlib.sha256(raw.encode()).hexdigest()
 
 
 def _lookup(offer, missing, user_agent):

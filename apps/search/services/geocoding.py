@@ -61,6 +61,8 @@ def _google_search(query, country_codes, timeout=None, attempts=2):
         return None
     if status == "OVER_QUERY_LIMIT":
         raise TemporaryProviderError("Fonte indisponível ou com limite de uso atingido.")
+    if status == "REQUEST_DENIED":
+        http.mark_refused("google_geocoding")
     if status != "OK":
         raise ProviderError("Credenciais da fonte inválidas ou sem permissão." if status == "REQUEST_DENIED" else "A fonte recusou a consulta.")
     top = data["results"][0]
@@ -94,7 +96,15 @@ def geocode(query, country_codes="br"):
     cached = cache.get(key)
     if cached:
         return None if cached == NOT_FOUND else GeoPlace(*cached)
-    place = (_google_search if provider == "google" else _nominatim_search)(query, country_codes)
+    try:
+        place = (_google_search if provider == "google" else _nominatim_search)(query, country_codes)
+    except TemporaryProviderError:
+        raise
+    except ProviderError:
+        # Google recusou (ex.: API não ativada): usa o Nominatim, salvo se o Google foi forçado.
+        if provider != "google" or settings.GEOCODING_PROVIDER or not settings.OSM_CONTACT:
+            raise
+        place = _nominatim_search(query, country_codes)
     if place is None:
         cache.set(key, NOT_FOUND, timeout=24 * 3600)
         return None

@@ -141,6 +141,7 @@ class SerpApiHotelProvider(HttpProvider):
     services = ("accommodation",)
     credential_settings = ("SERPAPI_API_KEY",)
     cache_ttl = 1800
+    cache_keys = ("destination", "start_date", "end_date", "travelers", "accommodation_type")
     affiliate = False  # o link de cada parceiro é montado em apps.affiliates, com identificação própria
 
     def ping(self, timeout):

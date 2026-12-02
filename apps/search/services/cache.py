@@ -20,7 +20,7 @@ KEY_VERSION = "v1"
 
 
 def cache_key(provider, query, categories):
-    payload = {**query.cache_fields(), "categories": sorted(categories)}
+    payload = {**query.cache_fields(provider.cache_keys), "categories": sorted(categories)}
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return f"search:{KEY_VERSION}:{provider.name}:{digest}"
 

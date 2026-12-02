@@ -114,6 +114,11 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
   retry limitado com backoff, tradução de erros, cota diária por fornecedor em `PROVIDER_DAILY_LIMITS`, intervalo
   mínimo e log de consumo em `ProviderCall`, sem credenciais). Chaves só no backend (`.env`, documentadas em
   `.env.example`). Priorizar serviços gratuitos ou com franquia gratuita.
+- **Otimização de chamadas:** declarar `cache_keys` (campos que mudam o resultado) e `cache_ttl` conforme os termos; pesquisa
+  em andamento é reaproveitada; credencial recusada pausa a fonte (`PROVIDER_AUTH_BLOCK_SECONDS`); ações que gastam API paga
+  entram na cota do usuário gratuito (`FREE_DAILY_LIMITS`, `services/usage.py`); no Google Places só pedir campo de categoria
+  mais cara se a tela usar (atrações em Pro, `GOOGLE_PLACES_ATTRACTIONS_TIER`); foto de fornecedor só é pedida quando vista e
+  tem link estável; foto do Wikimedia só com licença CC0, domínio público, CC BY ou CC BY-SA e do próprio lugar.
 - **Termos dos fornecedores:** `cache_ttl` e `retention_days` por provedor refletem o que o fornecedor permite
   (Google: sem cache, retenção de 30 dias via `manage.py purge_provider_data`; Nominatim: 1 req/s, User-Agent
   identificado e **sem autocompletar**; OSM exibe atribuição ODbL). Reconferir os termos antes de cada integração.

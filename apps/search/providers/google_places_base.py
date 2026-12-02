@@ -64,7 +64,8 @@ class GooglePlacesProvider(HttpProvider):
 
     def search(self, query, categories, timeout):
         self.require_configured()
-        tier_fields = ENTERPRISE_FIELDS if settings.GOOGLE_PLACES_TIER == "enterprise" else PRO_FIELDS
+        # A cobrança segue o campo mais caro pedido: um único campo Enterprise já muda a categoria da consulta.
+        tier_fields = ENTERPRISE_FIELDS if self.tier() == "enterprise" else PRO_FIELDS
         body = {
             "textQuery": f"{self.query_text} em {query.destination}",
             "languageCode": "pt-BR",
@@ -83,6 +84,9 @@ class GooglePlacesProvider(HttpProvider):
             if offer is not None:
                 offers.append(offer)
         return offers
+
+    def tier(self):
+        return settings.GOOGLE_PLACES_TIER
 
     def ping(self, timeout):
         self.require_configured()

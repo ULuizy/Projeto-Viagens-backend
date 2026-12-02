@@ -1087,7 +1087,9 @@ paths:
           description: Nenhuma pesquisa
     post:
       operationId: trips_search_create
-      description: Cria uma pesquisa assíncrona. Acompanhe em GET /api/v1/search/{id}/.
+      description: Cria uma pesquisa assíncrona (ou devolve a que já está em andamento).
+        Acompanhe em GET /api/v1/search/{id}/. 429 `plan_limit` quando a cota diária
+        do usuário acaba.
       summary: Iniciar pesquisa da viagem
       parameters:
       - in: path

@@ -45,6 +45,7 @@ class GoogleGeocodingTests(APITestBase):
             self.assertIsNone(geocoding.geocode("Lugar Inexistente"))
         self.assertEqual(len(calls), 1)
 
+    @override_settings(PROVIDER_AUTH_BLOCK_SECONDS=0, OSM_CONTACT="")
     def test_request_denied_and_quota_errors_are_translated_without_leaking_the_key(self):
         with mock.patch(HTTP, side_effect=router({"geocode/json": FakeResponse(200, {"status": "REQUEST_DENIED", "error_message": SECRET})})):
             with self.assertRaises(ProviderError) as ctx:

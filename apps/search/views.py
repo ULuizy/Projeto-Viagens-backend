@@ -26,7 +26,7 @@ from .serializers import (
     SearchRequestSerializer,
 )
 from .services import hotels, photos, routing
-from .services.search_jobs import start_search
+from .services.search_jobs import request_search
 
 
 def _user_job(request, pk):
@@ -45,13 +45,16 @@ class TripSearchView(APIView):
         summary="Iniciar pesquisa da viagem",
         request=SearchRequestSerializer,
         responses={202: SearchJobSerializer},
-        description="Cria uma pesquisa assíncrona. Acompanhe em GET /api/v1/search/{id}/.",
+        description=(
+            "Cria uma pesquisa assíncrona (ou devolve a que já está em andamento). Acompanhe em "
+            "GET /api/v1/search/{id}/. 429 `plan_limit` quando a cota diária do usuário acaba."
+        ),
     )
     def post(self, request, trip_pk):
         trip = get_object_or_404(Trip, pk=trip_pk, user=request.user)
         payload = SearchRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        job = start_search(trip, payload.validated_data.get("categories"))
+        job = request_search(trip, request.user, payload.validated_data.get("categories"))
         return Response(SearchJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
 
     @extend_schema(
@@ -113,7 +116,7 @@ class SearchMoreView(APIView):
     def post(self, request, pk):
         job = _user_job(request, pk)
         try:
-            job = hotels.load_more(job)
+            job = hotels.load_more(job, request.user)
         except hotels.HotelsUnavailable:
             raise NotFound("Não há mais resultados nesta pesquisa.") from None
         except hotels.LoadInProgress:
@@ -135,7 +138,7 @@ class OfferDealsView(APIView):
     def post(self, request, pk):
         offer = get_object_or_404(Offer.objects.select_related("trip"), pk=pk, trip__user=request.user)
         try:
-            retrieved_at, deals = hotels.compare_prices(offer)
+            retrieved_at, deals = hotels.compare_prices(offer, request.user)
         except hotels.HotelsUnavailable:
             raise NotFound("Esta oferta não tem comparação de preços.") from None
         except ProviderError as exc:

@@ -178,3 +178,21 @@ class ProviderStatus(ProviderCall):
         proxy = True
         verbose_name = "estado das APIs"
         verbose_name_plural = "estado das APIs"
+
+
+class UsageCounter(models.Model):
+    """Consumo diário de um usuário em ações que gastam APIs pagas (cota do plano gratuito)."""
+
+    user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="usage")
+    action = models.CharField("ação", max_length=20)
+    day = models.DateField("dia")
+    count = models.PositiveIntegerField("quantidade", default=0)
+
+    class Meta:
+        ordering = ["-day", "user_id", "action"]
+        verbose_name = "consumo do usuário"
+        verbose_name_plural = "consumo dos usuários"
+        constraints = [models.UniqueConstraint(fields=["user", "action", "day"], name="unique_usage_per_day")]
+
+    def __str__(self):
+        return f"{self.user_id} {self.action} {self.day}: {self.count}"

@@ -25,6 +25,16 @@ INFO = {
 }
 
 
+# Licenças que permitem uso comercial com atribuição: CC0, domínio público, CC BY e CC BY-SA. NC, ND, uso aceitável e
+# licença não informada ficam de fora.
+FREE_LICENSE = re.compile(r"^(cc0( 1\.0)?|public domain|pd([ -].*)?|cc[ -]by([ -]sa)?([ -]\d(\.\d)?)?( [a-z]{2,})?)$", re.IGNORECASE)
+RESTRICTED = re.compile(r"\b(nc|nd)\b", re.IGNORECASE)
+
+
+def is_free_license(name):
+    return bool(FREE_LICENSE.match(name)) and not RESTRICTED.search(name)
+
+
 def _photo(url, credit, credit_url):
     return {"source": "url", "url": url, "credit": credit[:120], "credit_url": credit_url}
 
@@ -66,7 +76,9 @@ def _from_page(page):
     meta = info.get("extmetadata") or {}
     artist = _strip((meta.get("Artist") or {}).get("value")) or "Autor desconhecido"
     license_name = _strip((meta.get("LicenseShortName") or {}).get("value"))
-    credit = f"{artist} / Wikimedia Commons" + (f" ({license_name})" if license_name else "")
+    if not is_free_license(license_name):
+        return None
+    credit = f"{artist} / Wikimedia Commons ({license_name})"
     return _photo(info["thumburl"], credit, info.get("descriptionurl", ""))
 
 
@@ -92,7 +104,7 @@ def _words(text):
 
 
 def photos_near(latitude, longitude, name, limit, user_agent, radius=60):
-    """Arquivos geolocalizados perto do ponto cujo título cita o nome do lugar."""
+    """Arquivos geolocalizados perto do ponto cujo título cita o nome inteiro do lugar (uma palavra só não basta)."""
     wanted = _words(name)
     if not wanted:
         return []
@@ -100,5 +112,5 @@ def photos_near(latitude, longitude, name, limit, user_agent, radius=60):
         "generator": "geosearch", "ggscoord": f"{latitude}|{longitude}", "ggsradius": radius, "ggsnamespace": 6,
         "ggslimit": 15,
     }, user_agent)
-    matching = [p for p in pages if wanted & _words(p.get("title", ""))]
+    matching = [p for p in pages if wanted <= _words(p.get("title", ""))]
     return [p for p in map(_from_page, matching) if p][:limit]

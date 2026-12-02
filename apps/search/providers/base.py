@@ -71,9 +71,9 @@ class SearchQuery:
     def nights(self):
         return (self.end_date - self.start_date).days
 
-    def cache_fields(self):
-        """Campos que definem o resultado de um provedor (sem dados do usuário)."""
-        return {
+    def cache_fields(self, only=None):
+        """Campos que definem o resultado de um provedor (sem dados do usuário); `only` limita aos que ele usa."""
+        fields = {
             "origin": self.origin.strip().lower(),
             "destination": self.destination.strip().lower(),
             "start_date": self.start_date.isoformat(),
@@ -83,6 +83,7 @@ class SearchQuery:
             "accommodation_type": self.accommodation_type,
             "interests": sorted(self.interests),
         }
+        return fields if only is None else {name: fields[name] for name in only}
 
 
 @dataclass
@@ -128,6 +129,7 @@ class BaseProvider:
     is_demo = False  # provedores de demonstração só atendem serviços sem provedor real ativo
     is_fallback = False  # provedor de reserva: só roda se nenhum provedor real principal cobrir o serviço
     cache_ttl = None  # segundos de cache do resultado; None = padrão (SEARCH_CACHE_TTL); 0 = sem cache
+    cache_keys = None  # campos de SearchQuery que mudam o resultado (None = todos); menos campos = mais reaproveitamento
     max_attempts = None  # tentativas por pesquisa; None = padrão (SEARCH_PROVIDER_MAX_ATTEMPTS)
     retention_days = None  # por quantos dias os termos do fornecedor permitem manter os dados
     replaced_by = ()  # nomes de provedores que, estando ativos, dispensam este (evita resultados duplicados)

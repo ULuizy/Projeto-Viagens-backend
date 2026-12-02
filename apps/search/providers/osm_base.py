@@ -13,6 +13,7 @@ from django.conf import settings
 
 from ..images.wikimedia import category_from_tags, commons_photo
 from ..services.geocoding import geocode, osm_user_agent
+from ..services import place_photos
 from .base import OfferData, ProviderError, TemporaryProviderError
 from .http import HttpProvider
 
@@ -45,6 +46,7 @@ class OsmProvider(HttpProvider):
             offer = self.to_offer(element, query)
             if offer is not None:
                 results.append(offer)
+        place_photos.enrich(results)
         return results
 
     def ping(self, timeout):

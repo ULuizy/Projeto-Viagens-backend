@@ -290,6 +290,7 @@ Nada de código muda: troque a configuração.
 - [ ] Chave **nova e exclusiva** de produção, restrita por **API** e por **IP do servidor**; guardada no gerenciador de
       segredos/variáveis do host, não em arquivo no repositório. Rotacione a chave de teste.
 - [ ] Orçamento e alertas no Google Cloud, e teto diário de cotas por API no console do Google.
+- [ ] `GOOGLE_PLACES_ATTRACTIONS_TIER` e `FREE_DAILY_LIMITS`: veja *Otimização de chamadas e limites*.
 - [ ] `GOOGLE_PLACES_TIER`: `enterprise` (nota, faixa de preço, site, horários) ou `pro` (mais barato, sem nota). O padrão
       é `enterprise`.
 - [ ] Agendar `python manage.py purge_provider_data` uma vez por dia (o Google limita por 30 dias o que pode ser mantido).
@@ -369,9 +370,11 @@ primeira. O máximo por lugar é `PLACE_PHOTOS_MAX` (padrão 3). Fontes, da mais
   referências; a API devolve links assinados e temporários (`/api/v1/offers/{id}/photo/?t=…&i=<índice>`) e o backend
   redireciona para a imagem do Google quando ela é vista (carregamento preguiçoso: só fotos exibidas custam uma consulta,
   com cota própria `google_places_photos`). Larguras limitadas a 320/640/960 px. Reduza `PLACE_PHOTOS_MAX=1` para gastar menos.
-- **Wikimedia Commons (grátis, sem chave), para lugares do OpenStreetMap/Nominatim**, do mais ao menos preciso: (1) a foto
+- **Wikimedia Commons (grátis, sem chave), para lugares do OpenStreetMap/Nominatim e atrações do Google sem foto**. Só
+  entram arquivos com licença CC0, domínio público, CC BY ou CC BY-SA (NC, ND ou licença não informada são descartados).
+  Do mais ao menos preciso: (1) a foto
   da tag `wikimedia_commons`/`image` do próprio lugar; (2) a categoria do Commons do lugar; (3) só para **atrações**,
-  arquivos geolocalizados a até 60 m **cujo título cita o nome do lugar**. Sem citar o nome, a foto é descartada (melhor
+  arquivos geolocalizados a até 60 m **cujo título cita o nome inteiro do lugar**. Sem citar o nome, a foto é descartada (melhor
   nenhuma foto do que a de outro lugar). Limites: `WIKIMEDIA_LOOKUPS_PER_SEARCH` (padrão 20 lugares por pesquisa, 1 chamada
   cada), cache de 7 dias por lugar, cota diária própria e `WIKIMEDIA_PHOTOS=False` desliga.
 - **Limite real do que é grátis:** restaurantes e hospedagens quase nunca têm foto no OpenStreetMap/Commons; só o Google
@@ -456,6 +459,74 @@ continuam **não implementados**.
 | Busbud | Programa de parceiros | [Parceria](https://www.busbud.com/en/distribution) |
 | ClickBus | Contato comercial | [clickbus.com.br](https://www.clickbus.com.br) |
 | Buson | Contato comercial | [Seja um parceiro](https://www.buson.com.br/seja-um-parceiro) |
+
+## Otimização de chamadas e limites (regras)
+
+**Regras para qualquer mudança que consulte uma API externa:**
+
+1. Passar sempre por `services/http.py` (cota diária, log, pausa por credencial recusada).
+2. Cachear só o que os termos permitem (`cache_ttl`) e declarar em `cache_keys` os campos que realmente mudam o resultado.
+3. Consulta paga que não é essencial só acontece quando o usuário pede (comparar preços, carregar mais) e entra na cota dele.
+4. No Google Places, pedir um campo de categoria mais cara só se a tela usar: um único campo muda o preço da consulta inteira.
+5. Foto de fornecedor só é pedida quando aparece na tela.
+6. Foto alternativa só com licença que permita uso comercial, com crédito.
+
+### Cache e repetições
+
+| Fonte | Cache | A chave considera |
+|---|---|---|
+| SerpApi voos | 30 min | origem, destino, datas |
+| SerpApi hotéis e comparação | 30 min | destino, datas, viajantes, tipo de hospedagem (e a propriedade) |
+| Nominatim | 24 h | destino, data de ida, tipo de hospedagem |
+| Geocodificação | 30 dias | texto do destino |
+| Wikimedia | 7 dias | lugar |
+| Google Places | **sem cache** (termos) | — |
+
+O cache usa o Redis (`REDIS_URL`). Além dele:
+- **Pesquisa em andamento é reaproveitada:** um segundo pedido para a mesma viagem (toque duplo, outra aba) devolve a mesma,
+  sem consultar as fontes nem descontar cota. Editar a viagem libera uma nova.
+- **Credencial recusada (401/403 ou `REQUEST_DENIED`):** a fonte fica pausada por `PROVIDER_AUTH_BLOCK_SECONDS` (10 min).
+  *Testar conexão* no admin sempre passa e, dando certo, libera. A geocodificação cai para o Nominatim.
+
+### Cota do usuário gratuito
+
+`FREE_DAILY_LIMITS=search=5,deals=10,more=5` (por usuário e por dia, no PostgreSQL; zera à meia-noite de Brasília).
+
+| Ação | Padrão | Desconta quando |
+|---|---|---|
+| `search`: pesquisa de viagem | 5 | uma pesquisa nova é criada |
+| `deals`: comparar preços de um hotel | 10 | a fonte é consultada (resultado em cache é livre) |
+| `more`: carregar mais hospedagens | 5 | uma página é buscada |
+
+Falha da fonte devolve a unidade (em `deals` e `more`). Estourou: HTTP 429, `code: "plan_limit"`. Equipe (staff) não tem
+limite. O consumo aparece no admin em **Consumo dos usuários** (apagar a linha devolve a cota do dia). Excluir a conta apaga
+os contadores.
+
+**Atenção ao plano da SerpApi:** uma pesquisa completa usa até 3 chamadas; com os padrões, um único usuário pode gastar
+cerca de 30 num dia, e o plano gratuito tem 250 por mês. O teto do app é `PROVIDER_DAILY_LIMITS` (`serpapi=50` no perfil de
+teste); no plano gratuito, considere `serpapi=8` ou contrate um plano maior.
+
+### Google Places: categorias de preço (FieldMask)
+
+A categoria é definida pelos campos pedidos. `rating`, `userRatingCount`, `priceRange`, `websiteUri` e
+`regularOpeningHours` são **Enterprise**; nome, endereço, localização, tipos, link do Maps e fotos são **Pro**.
+Na [página de preços](https://developers.google.com/maps/billing-and-pricing/pricing) consultada em dezembro de 2026:
+Pro com 5.000 buscas grátis/mês e US$ 32 por mil; Enterprise com 1.000 grátis e US$ 35 por mil (confira, os preços mudam).
+
+| Busca | Categoria padrão | Variável |
+|---|---|---|
+| Restaurantes (e hospedagens, se o Google as atender) | Enterprise | `GOOGLE_PLACES_TIER` |
+| Atrações | **Pro** | `GOOGLE_PLACES_ATTRACTIONS_TIER` |
+
+Consequência: **atrações do Google vêm sem nota, horário de funcionamento e site** (o link abre o Google Maps; o roteiro
+não detecta conflito de horário nelas e o filtro de avaliação as exclui). Para voltar a trazer,
+`GOOGLE_PLACES_ATTRACTIONS_TIER=enterprise`.
+
+### Fotos sob demanda
+
+- O frontend só pede a foto de um fornecedor quando o card chega à tela e, na galeria, quando o usuário passa até ela.
+- O link assinado da foto é **estável** por uma janela de `PROVIDER_PHOTO_URL_TTL` (vale até a janela seguinte), então o
+  navegador reaproveita o próprio cache em vez de gerar outra consulta de foto a cada listagem.
 
 ## Passagens aéreas (SerpApi)
 

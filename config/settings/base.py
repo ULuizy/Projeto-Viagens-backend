@@ -246,6 +246,16 @@ OPENAI_URL = env("OPENAI_URL", "https://api.openai.com/v1")
 OPENAI_TIMEOUT = env_int("OPENAI_TIMEOUT", 45)
 # Campos pedidos ao Google: define o SKU cobrado. Pro = sem avaliações; Enterprise = com avaliações e faixa de preço.
 GOOGLE_PLACES_TIER = env("GOOGLE_PLACES_TIER", "enterprise")  # "pro" ou "enterprise"
+# Atrações usam a categoria mais barata (Pro: sem nota, horários nem site). "pro" em GOOGLE_PLACES_TIER vale para tudo.
+GOOGLE_PLACES_ATTRACTIONS_TIER = env("GOOGLE_PLACES_ATTRACTIONS_TIER", "pro")
+# Cota diária por usuário gratuito, "ação=limite": search (pesquisas), deals (comparar hotel), more (carregar mais).
+FREE_DAILY_LIMITS = {
+    name.strip(): int(limit)
+    for name, _, limit in (item.partition("=") for item in env_list("FREE_DAILY_LIMITS", "search=5,deals=10,more=5"))
+    if limit.strip().isdigit()
+}
+# Depois de a fonte recusar a credencial (401/403), não a consulta de novo por este tempo (segundos).
+PROVIDER_AUTH_BLOCK_SECONDS = env_int("PROVIDER_AUTH_BLOCK_SECONDS", 600)
 OSM_CONTACT = env("OSM_CONTACT")  # e-mail ou URL do responsável: exigido pela política do Nominatim (User-Agent)
 NOMINATIM_URL = env("NOMINATIM_URL", "https://nominatim.openstreetmap.org")
 # Um ou mais servidores Overpass, separados por vírgula: se um falhar, tenta o próximo. O público é instável sob carga.

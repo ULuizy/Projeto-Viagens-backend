@@ -77,6 +77,7 @@ class SerpApiFlightProvider(HttpProvider):
     services = ("flight",)
     credential_settings = ("SERPAPI_API_KEY",)
     cache_ttl = 1800  # a SerpApi também guarda por 1 h consultas idênticas sem cobrar
+    cache_keys = ("origin", "destination", "start_date", "end_date")  # a consulta é sempre para 1 adulto
 
     def ping(self, timeout):
         self.require_configured()

@@ -6,3 +6,6 @@ __pycache__
 *.pyc
 db.sqlite3
 staticfiles
+
+# amostras de respostas das APIs
+api_*.json

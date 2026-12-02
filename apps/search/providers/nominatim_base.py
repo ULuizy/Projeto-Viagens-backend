@@ -14,7 +14,7 @@ Provedor de RESERVA (is_fallback): só roda se nenhum provedor real principal (e
 
 from django.conf import settings
 
-from ..services import geocoding
+from ..services import geocoding, place_photos
 from .base import TemporaryProviderError
 
 
@@ -24,6 +24,7 @@ class NominatimSource:
     quota_name = "nominatim"
     is_fallback = True
     cache_ttl = 24 * 3600
+    cache_keys = ("destination", "start_date", "accommodation_type")
     min_interval = 1
     per_phrase = 20  # resultados por consulta (máximo do Nominatim: 40)
     phrases = ()  # frases especiais em inglês, ex.: "restaurant"
@@ -61,6 +62,7 @@ class NominatimSource:
         elements.sort(key=lambda e: -self.richness(e["tags"]))
         offers = (self.to_offer(element, query) for element in elements[: self.result_limit])
         results = [offer for offer in offers if offer is not None]
+        place_photos.enrich(results)
         return results
 
     def is_allowed(self, item):

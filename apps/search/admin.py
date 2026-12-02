@@ -6,7 +6,7 @@ from django.views.decorators.http import require_POST
 from django.template.response import TemplateResponse
 from django.utils import timezone
 
-from .models import Offer, ProviderCall, ProviderStatus, SearchJob
+from .models import Offer, ProviderCall, ProviderStatus, SearchJob, UsageCounter
 from .services import status
 
 
@@ -72,3 +72,17 @@ class ProviderStatusAdmin(admin.ModelAdmin):
             "now": timezone.now(),
         }
         return TemplateResponse(request, "admin/search/provider_status.html", context)
+
+
+@admin.register(UsageCounter)
+class UsageCounterAdmin(admin.ModelAdmin):
+    """Consumo diário por usuário. Apagar uma linha devolve a cota daquele dia."""
+
+    list_display = ("day", "user", "action", "count")
+    list_filter = ("action",)
+    date_hierarchy = "day"
+    search_fields = ("user__username",)
+    readonly_fields = ("user", "action", "day", "count")
+
+    def has_add_permission(self, request):
+        return False

@@ -835,9 +835,11 @@ COMMONS_FILES = FakeResponse(payload={"query": {"pages": [
         "descriptionurl": "https://commons.wikimedia.org/wiki/File:Museu_Mineiro_fachada.jpg",
         "extmetadata": {"Artist": {"value": "<a href='x'>Ana Souza</a>"}, "LicenseShortName": {"value": "CC BY-SA 4.0"}}}]},
     {"index": 2, "title": "File:Rua qualquer 123.jpg", "imageinfo": [{
-        "mime": "image/jpeg", "thumburl": "https://upload.wikimedia.org/b/800px-rua.jpg", "descriptionurl": "https://commons.wikimedia.org/wiki/File:Rua.jpg"}]},
+        "mime": "image/jpeg", "thumburl": "https://upload.wikimedia.org/b/800px-rua.jpg", "descriptionurl": "https://commons.wikimedia.org/wiki/File:Rua.jpg",
+        "extmetadata": {"LicenseShortName": {"value": "CC0"}}}]},
     {"index": 3, "title": "File:Museu Mineiro sala.png", "imageinfo": [{
-        "mime": "image/png", "thumburl": "https://upload.wikimedia.org/c/800px-sala.png", "descriptionurl": "https://commons.wikimedia.org/wiki/File:Sala.png"}]},
+        "mime": "image/png", "thumburl": "https://upload.wikimedia.org/c/800px-sala.png", "descriptionurl": "https://commons.wikimedia.org/wiki/File:Sala.png",
+        "extmetadata": {"LicenseShortName": {"value": "CC0"}}}]},
     {"index": 4, "title": "File:Museu Mineiro planta.pdf", "imageinfo": [{
         "mime": "application/pdf", "thumburl": "https://upload.wikimedia.org/d/planta.png", "descriptionurl": "x"}]},
 ]}})
@@ -965,11 +967,20 @@ class GoogleGalleryTests(ProviderTestBase):
 class GoogleWithoutPhotosTests(ProviderTestBase):
     PLACE = {"id": "ChIJq", "displayName": {"text": "Museu Mineiro"}, "location": {"latitude": -19.93, "longitude": -43.94}}
 
-    def test_attractions_without_google_photos_do_not_query_commons(self):
-        routes = {"places:searchText": FakeResponse(payload={"places": [self.PLACE]})}
+    def test_attractions_without_google_photos_only_get_commons_pictures_that_name_the_place(self):
+        routes = {"places:searchText": FakeResponse(payload={"places": [self.PLACE]}), "commons.wikimedia.org": COMMONS_FILES}
         with mock.patch(HTTP, side_effect=router(routes)):
-            job = self.run_search(self.trip, ["attraction"])
-        offer = job.offers.get()
+            offer = self.run_search(self.trip, ["attraction"]).offers.get()
+        self.assertEqual(len(offer.extra["photos"]), 2)  # "Rua qualquer" e o PDF ficam de fora
+        from apps.search.services.photos import photo_entries
+
+        self.assertEqual(len(photo_entries(offer)), 2)
+
+    def test_one_shared_word_is_not_enough_to_use_a_picture(self):
+        other = {**self.PLACE, "displayName": {"text": "Museu da Moda"}}
+        routes = {"places:searchText": FakeResponse(payload={"places": [other]}), "commons.wikimedia.org": COMMONS_FILES}
+        with mock.patch(HTTP, side_effect=router(routes)):
+            offer = self.run_search(self.trip, ["attraction"]).offers.get()
         self.assertEqual(offer.extra["photos"], [])
         self.assertFalse(offer.image_url)
 
@@ -982,7 +993,8 @@ class GoogleWithoutPhotosTests(ProviderTestBase):
     def test_old_google_offers_hide_commons_enrichment(self):
         from apps.search.services.photos import photo_entries
 
-        routes = {"places:searchText": FakeResponse(payload={"places": [self.PLACE]})}
+        routes = {"places:searchText": FakeResponse(payload={"places": [self.PLACE]}),
+                  "commons.wikimedia.org": FakeResponse(payload={})}
         with mock.patch(HTTP, side_effect=router(routes)):
             offer = self.run_search(self.trip, ["attraction"]).offers.get()
         offer.image_url = "https://upload.wikimedia.org/old.jpg"

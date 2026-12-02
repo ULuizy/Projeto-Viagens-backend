@@ -2,6 +2,7 @@
 
 import logging
 import time
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
@@ -12,7 +13,7 @@ from apps.notifications.services import notify_search_finished
 from ..models import Offer, SearchJob
 from ..providers.base import ProviderError, SearchQuery, TemporaryProviderError
 from ..providers.registry import get_providers
-from . import cache
+from . import cache, usage
 from .offers import build_offer, replace_provider_offers
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,28 @@ def start_search(trip, categories=None):
 
     job = SearchJob.objects.create(trip=trip, categories=sorted(set(categories or Offer.Category.values)))
     transaction.on_commit(lambda: run_search_job.delay(job.pk))
+    return job
+
+
+def running_search(trip, categories=None):
+    """Pesquisa ainda em andamento que já cobre o pedido (mesmos dados da viagem), ou None."""
+    since = max(trip.updated_at, timezone.now() - timedelta(seconds=settings.CELERY_TASK_TIME_LIMIT))
+    wanted = set(categories or Offer.Category.values)
+    unfinished = trip.search_jobs.exclude(status__in=SearchJob.FINISHED).filter(created_at__gte=since)
+    return next((job for job in unfinished.order_by("-created_at") if wanted <= set(job.categories)), None)
+
+
+@transaction.atomic
+def request_search(trip, user, categories=None):
+    """
+    Pedido de pesquisa vindo do usuário: reaproveita a que está em andamento (toque duplo, outra aba) em vez de
+    consultar as fontes de novo; senão, desconta da cota diária e cria uma.
+    """
+    trip = type(trip).objects.select_for_update().get(pk=trip.pk)  # dois pedidos simultâneos entram em fila
+    job = running_search(trip, categories)
+    if job is None:
+        usage.consume(user, "search")
+        job = start_search(trip, categories)
     return job
 
 

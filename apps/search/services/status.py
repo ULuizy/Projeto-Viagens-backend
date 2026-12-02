@@ -54,7 +54,7 @@ LABELS = {
     "google_routes": "Google Routes",
     "google_places_photos": "Google Places: fotos",
     "wikimedia_commons": "Wikimedia Commons: fotos",
-    "serpapi": "SerpApi (voos)",
+    "serpapi": "SerpApi (voos e hospedagens)",
     "google_geocoding": "Google Geocoding",
     "openai": "OpenAI (roteiro com IA)",
 }
@@ -75,7 +75,8 @@ DESCRIPTIONS = {
                             "busca de lugares). Pago por consulta (com cota gratuita).",
     "google_routes": "Calcula distância e tempo reais de deslocamento entre dois lugares no Google Maps. "
                      "Pago por consulta (com cota gratuita).",
-    "serpapi": "Busca voos e preços no Google Flights para comparação, com compra externa quando disponível.",
+    "serpapi": "Busca voos no Google Flights e hospedagens no Google Hotels (inclusive a comparação de preços por site "
+               "e as próximas páginas, sob demanda). Pago por consulta, conforme o plano.",
     "google_geocoding": "Converte o nome do destino em coordenadas (Google Geocoding API). Resultado em cache por 30 dias. "
                         "Pago por consulta (com cota gratuita). Sem chave, usa o OpenStreetMap (Nominatim).",
     "openai": "Personaliza o roteiro com IA: sugere ajustes a partir dos itens já escolhidos, sem alterar nada sozinha. "

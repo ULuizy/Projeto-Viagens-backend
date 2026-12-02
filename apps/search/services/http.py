@@ -35,6 +35,30 @@ def check_quota(provider):
         raise ProviderError("Limite diário de consultas à fonte atingido; tente novamente amanhã.")
 
 
+def _block_key(provider):
+    return f"provider-blocked:{provider}"
+
+
+def block(provider):
+    """Credencial ou permissão recusada: pausa as chamadas, que falhariam e ainda gastariam cota."""
+    if settings.PROVIDER_AUTH_BLOCK_SECONDS > 0:
+        cache.set(_block_key(provider), 1, timeout=settings.PROVIDER_AUTH_BLOCK_SECONDS)
+
+
+def check_blocked(provider, operation):
+    # O teste de conexão do admin sempre passa: é como se confirma que a configuração foi corrigida.
+    if operation != "ping" and cache.get(_block_key(provider)):
+        raise ProviderError("Credenciais da fonte inválidas ou sem permissão.")
+
+
+def mark_refused(provider):
+    """Para fontes que recusam com HTTP 200 (erro no corpo): corrige o último registro e pausa as chamadas."""
+    last = ProviderCall.objects.filter(provider=provider).first()
+    if last:
+        ProviderCall.objects.filter(pk=last.pk).update(ok=False, error="auth")
+    block(provider)
+
+
 def wait_turn(provider, min_interval):
     """Garante o intervalo mínimo entre chamadas ao fornecedor (ex.: Nominatim = 1/s para todo o app)."""
     if not min_interval:
@@ -72,6 +96,7 @@ def request_json(
     """Executa a chamada e devolve o JSON (ou o Response quando expect_json=False)."""
     timeout = timeout or settings.SEARCH_PROVIDER_TIMEOUT
     attempts = max(attempts or settings.SEARCH_PROVIDER_MAX_ATTEMPTS, 1)
+    check_blocked(provider, operation)
     for attempt in range(1, attempts + 1):
         check_quota(provider)
         wait_turn(provider, min_interval)
@@ -102,6 +127,7 @@ def request_json(
             continue
         if code in (401, 403):
             _log(provider, operation, started, status_code=code, error="auth")
+            block(provider)
             raise _refused(response, "Credenciais da fonte inválidas ou sem permissão.")
         if not expect_json and code < 400:
             _log(provider, operation, started, status_code=code, ok=True)
@@ -115,5 +141,7 @@ def request_json(
             _log(provider, operation, started, status_code=code, error="invalid_json")
             raise ProviderError("Resposta inválida da fonte.") from None
         _log(provider, operation, started, status_code=code, ok=True)
+        if operation == "ping":
+            cache.delete(_block_key(provider))
         return payload
     raise TemporaryProviderError("Fonte indisponível.")  # pragma: no cover

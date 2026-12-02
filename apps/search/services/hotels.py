@@ -15,6 +15,7 @@ from django.utils import timezone
 from ..models import Offer
 from ..providers.base import ProviderError, SearchQuery
 from ..providers.registry import get_providers
+from . import usage
 from .offers import build_offer
 
 
@@ -33,18 +34,19 @@ def _provider(name, method):
     return provider
 
 
-def compare_prices(offer):
+def compare_prices(offer, user):
     """(data da consulta, [{source, rate_per_night, free_cancellation, url}]). Não grava na oferta."""
     if offer.category != Offer.Category.ACCOMMODATION or not offer.external_id:
         raise HotelsUnavailable
     provider = _provider(offer.provider, "compare_prices")
     query = SearchQuery.from_trip(offer.trip)
-    fields = {**query.cache_fields(), "property": offer.external_id}
+    fields = {**query.cache_fields(provider.cache_keys), "property": offer.external_id}
     key = "hotel-deals:" + hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
     cached = cache.get(key)
     if cached:
         return cached
-    result = (timezone.now(), provider.compare_prices(query, offer.external_id, settings.SEARCH_PROVIDER_TIMEOUT))
+    with usage.charge(user, "deals"):  # resultado em cache não chega aqui: não desconta
+        result = (timezone.now(), provider.compare_prices(query, offer.external_id, settings.SEARCH_PROVIDER_TIMEOUT))
     if provider.cache_ttl:
         cache.set(key, result, timeout=provider.cache_ttl)
     return result
@@ -60,7 +62,7 @@ def next_page_record(job):
     )
 
 
-def load_more(job):
+def load_more(job, user):
     """Acrescenta a próxima página de hospedagens à pesquisa, sem repetir as já listadas."""
     lock = f"hotels-more:{job.pk}"
     if not cache.add(lock, 1, timeout=60):
@@ -71,9 +73,10 @@ def load_more(job):
         if record is None:
             raise HotelsUnavailable
         provider = _provider(record["provider"], "search_page")
-        page = provider.search_page(
-            SearchQuery.from_trip(job.trip), record["next_page"], settings.SEARCH_PROVIDER_TIMEOUT
-        )
+        with usage.charge(user, "more"):
+            page = provider.search_page(
+                SearchQuery.from_trip(job.trip), record["next_page"], settings.SEARCH_PROVIDER_TIMEOUT
+            )
         retrieved_at = timezone.now()
         listed = {title.lower() for title in job.trip.offers.filter(provider=provider.name).values_list("title", flat=True)}
         offers = []

@@ -11,11 +11,13 @@ Cada oferta guarda `extra["photos"]`, uma lista de fotos de dois tipos:
   para fotos que ninguém vê.
 """
 
+import time
+
 from django.conf import settings
 from django.core import signing
 from django.urls import reverse
 
-from ..images import google_places
+from ..images import google_places, wikimedia
 from ..providers.base import ProviderError
 
 SALT = "offer-photo"
@@ -27,19 +29,37 @@ def offer_photos(offer):
     """Fotos válidas da oferta, em ordem. Ofertas antigas só com image_url viram uma foto."""
     google = offer.provider.startswith("google_places_")
     osm = offer.provider.startswith(("osm_", "nominatim_"))
-    photos = [
-        p for p in offer.extra.get("photos", [])
-        if ((p.get("source") == "url" and str(p.get("url", "")).startswith("https://") and not google
-             and (not osm or p.get("credit") == "Wikimedia Commons"))
-            or (p.get("source") in RESOLVERS and p.get("ref")))
-    ]
+    def usable(photo):
+        if photo.get("source") in RESOLVERS:
+            return bool(photo.get("ref"))
+        if photo.get("source") != "url" or not str(photo.get("url", "")).startswith("https://"):
+            return False
+        # Lugares do Google e do OpenStreetMap só recebem foto por URL do Wikimedia Commons (licença conferida).
+        if not (google or osm):
+            return True
+        from_tag = photo.get("credit") == "Wikimedia Commons" and photo["url"].startswith(f"{wikimedia.COMMONS}/wiki/")
+        return from_tag or str(photo.get("credit_url", "")).startswith(f"{wikimedia.COMMONS}/wiki/")
+
+    photos = [p for p in offer.extra.get("photos", []) if usable(p)]
     if not photos and offer.image_url and not (google or osm):
         photos = [{"source": "url", "url": offer.image_url, "credit": "", "credit_url": ""}]
     return photos
 
 
+def _window():
+    return int(time.time() // settings.PROVIDER_PHOTO_URL_TTL)
+
+
+def photo_token(offer_id):
+    """
+    Assinatura estável dentro de uma janela de PROVIDER_PHOTO_URL_TTL: a mesma foto mantém a mesma URL a cada
+    listagem, e o navegador usa o próprio cache em vez de pedir (e pagar) a foto outra vez.
+    """
+    return signing.Signer(salt=SALT).sign(f"{offer_id}.{_window()}")
+
+
 def signed_photo_path(offer, index):
-    token = signing.dumps(offer.pk, salt=SALT)
+    token = photo_token(offer.pk)
     return f"{reverse('offer-photo', args=[offer.pk])}?t={token}&i={index}"
 
 
@@ -55,9 +75,13 @@ def photo_entries(offer, request=None):
 
 
 def token_is_valid(token, offer_id):
+    """Válido na janela em que foi gerado e na seguinte."""
+    if settings.PROVIDER_PHOTO_URL_TTL <= 0:
+        return False
     try:
-        return signing.loads(token, salt=SALT, max_age=settings.PROVIDER_PHOTO_URL_TTL) == offer_id
-    except signing.BadSignature:
+        pk, window = signing.Signer(salt=SALT).unsign(token).split(".")
+        return int(pk) == offer_id and _window() - int(window) in (0, 1)
+    except (signing.BadSignature, ValueError):
         return False
 
 
