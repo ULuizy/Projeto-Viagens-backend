@@ -6,6 +6,7 @@ django-cors-headers>=4.9,<4.10
 psycopg[binary]>=3.3,<3.4
 celery[redis]>=5.7,<5.8
 requests>=2.32,<3
+PyJWT[crypto]>=2.10,<3
 Pillow>=12,<13
 django-storages[s3]>=1.14,<2
 gunicorn>=27,<28

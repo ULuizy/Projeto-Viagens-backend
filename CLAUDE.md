@@ -119,6 +119,11 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
   entram na cota do usuário gratuito (`FREE_DAILY_LIMITS`, `services/usage.py`); no Google Places só pedir campo de categoria
   mais cara se a tela usar (atrações em Pro, `GOOGLE_PLACES_ATTRACTIONS_TIER`); foto de fornecedor só é pedida quando vista e
   tem link estável; foto do Wikimedia só com licença CC0, domínio público, CC BY ou CC BY-SA e do próprio lugar.
+- **Login com Google:** ID token validado no servidor (assinatura, `aud`, `iss`, validade, `nonce` de uso único, e-mail
+  verificado) em `apps/accounts/google.py`; identificar pelo `sub`; **nunca** unir contas automaticamente pelo e-mail
+  (conectar exige estar logado e confirmar a senha); não guardar tokens do Google; só escopos `openid email profile`.
+- **Tokens nunca expostos:** refresh token sem texto no banco/admin, respostas de autenticação com `no-store`, nada de
+  token em log, URL, mensagem de erro ou `localStorage`.
 - **Termos dos fornecedores:** `cache_ttl` e `retention_days` por provedor refletem o que o fornecedor permite
   (Google: sem cache, retenção de 30 dias via `manage.py purge_provider_data`; Nominatim: 1 req/s, User-Agent
   identificado e **sem autocompletar**; OSM exibe atribuição ODbL). Reconferir os termos antes de cada integração.

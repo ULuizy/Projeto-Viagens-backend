@@ -159,6 +159,7 @@ REST_FRAMEWORK = {
         "anon": "30/minute",
         "user": "300/minute",
         "auth": "10/minute",  # login e cadastro (freia tentativas de senha)
+        "auth_nonce": "30/minute",  # código de uso único do login com Google
         "auth_refresh": "60/minute",  # renovação: acontece a cada abertura/recarga do app
         "search": "20/minute",
         "avatar": "10/minute",  # envio/remoção de foto de perfil (reprocessa a imagem)
@@ -188,6 +189,10 @@ JWT_REFRESH_COOKIE = {
     "samesite": env("JWT_COOKIE_SAMESITE", "Lax"),
     "domain": env("JWT_COOKIE_DOMAIN") or None,
 }
+
+# Login com Google: client IDs OAuth aceitos como destinatário (`aud`) do ID token. O primeiro é o do tipo "Aplicativo da
+# Web" (usado no site e no Android); acrescente o do iOS se houver. Vazio = login com Google desligado. Não há segredo.
+GOOGLE_OAUTH_CLIENT_IDS = env_list("GOOGLE_OAUTH_CLIENT_IDS")
 
 # Inclui as origens do app Capacitor: https://localhost (Android) e capacitor://localhost (iOS).
 CORS_ALLOWED_ORIGINS = env_list(

@@ -460,6 +460,53 @@ continuam **não implementados**.
 | ClickBus | Contato comercial | [clickbus.com.br](https://www.clickbus.com.br) |
 | Buson | Contato comercial | [Seja um parceiro](https://www.buson.com.br/seja-um-parceiro) |
 
+## Login com Google
+
+Opcional: sem `GOOGLE_OAUTH_CLIENT_IDS` os endpoints respondem 503 e o botão não aparece. Não há segredo de cliente nem
+armazenamento de tokens do Google.
+
+| Endpoint | Para quê |
+|---|---|
+| `POST /api/v1/auth/google/nonce/` | código de uso único (10 min); no navegador também vai em cookie HttpOnly |
+| `POST /api/v1/auth/google/` | entra (200) ou cria a conta (201) com o ID token |
+| `POST /api/v1/auth/google/connect/` | conecta o Google à conta logada (**exige a senha**) |
+| `POST /api/v1/auth/google/disconnect/` | desconecta (exige a senha; conta criada pelo Google não pode, ficaria sem acesso) |
+
+### Regras de segurança (manter em qualquer mudança)
+
+- O ID token é validado **no servidor** (`apps/accounts/google.py`): assinatura RS256 com as chaves do Google (cache de
+  1 h), `aud`, `iss`, validade, `nonce` de uso único e e-mail verificado. Nunca confiar em dados vindos do frontend.
+- A pessoa é identificada pelo `sub` do Google, nunca pelo e-mail.
+- **Sem união automática por e-mail:** se já existe conta com o e-mail, a resposta é 409 `account_exists`; o dono entra com
+  a senha e conecta o Google em **Perfil**. (O cadastro por senha ainda não verifica o e-mail.)
+- No navegador o nonce é preso ao cookie e a origem é conferida (proteção contra CSRF de login).
+- Limites: 10 tentativas/min por IP no login e no vínculo; 30/min no nonce. Recusas vão para o log, sem o token.
+- A sessão é a mesma do login por senha (access curto em memória; refresh rotativo em cookie HttpOnly ou Keychain/Keystore).
+- **Tokens nunca expostos:** o banco guarda só o identificador de cada refresh token (o texto é apagado, também no admin);
+  respostas de autenticação saem com `Cache-Control: no-store`; tokens não vão para log, URL nem `localStorage`; o token
+  do Google é usado uma vez e descartado. O **client ID** é público por natureza (não é segredo).
+- Em produção use `config.settings.production` (nunca `DEBUG` em endereço público, inclusive túnel), HTTPS e
+  `DJANGO_HSTS_SECONDS` (ex.: 31536000, depois de confirmar o HTTPS).
+- Contas conectadas aparecem no admin (somente leitura; apagar desconecta) e são excluídas junto com a conta (LGPD).
+
+### Configurar no Google Cloud
+
+1. **Tela de consentimento OAuth:** nome, e-mail de suporte, domínio, links de privacidade e termos; escopos apenas
+   `openid`, `email` e `profile`. Publique o app (em "Teste" só entram os usuários de teste).
+2. **Credenciais > ID do cliente OAuth > Aplicativo da Web.** Origens JavaScript autorizadas: o endereço do site
+   (`http://localhost`, `http://localhost:3010` e o domínio de produção com HTTPS). Não é preciso URI de redirecionamento.
+3. **Android:** crie um ID do tipo Android com o pacote `br.com.planejadorviagens.app` e o SHA-1 de **cada** chave de
+   assinatura (debug, release e a do Play App Signing, no Play Console). O app continua usando o ID **Web**.
+   SHA-1 de debug: `cd travel-frontend/android && ./gradlew signingReport`.
+4. **iOS:** crie um ID do tipo iOS; veja o README do frontend. A App Store exige oferecer também uma opção equivalente que
+   preserve a privacidade (como "Iniciar sessão com a Apple") quando houver login do Google.
+5. Backend: `GOOGLE_OAUTH_CLIENT_IDS=<id web>[,<id iOS>]`, `pip install -r requirements.txt`, `python manage.py migrate` e
+   reinicie. Frontend: `NUXT_PUBLIC_GOOGLE_CLIENT_ID=<id web>` (em `.env` e `.env.mobile`).
+
+**Ainda não há:** verificação de e-mail no cadastro por senha (alguém pode cadastrar o e-mail de outra pessoa, que então
+não consegue entrar pelo Google com ele até o suporte remover essa conta), recuperação de senha, aviso por e-mail de nova
+conexão e verificação em duas etapas própria. São os próximos passos recomendados e dependem de um serviço de e-mail.
+
 ## Otimização de chamadas e limites (regras)
 
 **Regras para qualquer mudança que consulte uma API externa:**

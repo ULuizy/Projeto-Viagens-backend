@@ -6,6 +6,143 @@ info:
     em `/api/v1/auth/login/` e envie `Authorization: Bearer <token>`. O refresh token
     fica em cookie HttpOnly e é renovado em `/api/v1/auth/refresh/`.'
 paths:
+  /api/v1/auth/google/:
+    post:
+      operationId: auth_google_create
+      description: Entra (200) ou cria a conta (201) com um ID token do Google. Peça
+        antes um nonce em `/auth/google/nonce/`.
+      parameters:
+      - in: header
+        name: X-Client-Platform
+        schema:
+          type: string
+          enum:
+          - native
+        description: 'Envie `native` no app Android/iOS: o refresh token vem no corpo
+          (para o Keychain/Keystore) em vez de cookie. No navegador, omita (refresh
+          em cookie HttpOnly).'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleCredentialRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/GoogleCredentialRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/GoogleCredentialRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+          description: ''
+        '400':
+          description: Token recusado
+        '409':
+          description: '`account_exists`'
+  /api/v1/auth/google/connect/:
+    post:
+      operationId: auth_google_connect_create
+      description: Conecta o Google à conta logada; exige a senha.
+      parameters:
+      - in: header
+        name: X-Client-Platform
+        schema:
+          type: string
+          enum:
+          - native
+        description: 'Envie `native` no app Android/iOS: o refresh token vem no corpo
+          (para o Keychain/Keystore) em vez de cookie. No navegador, omita (refresh
+          em cookie HttpOnly).'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleConnectRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/GoogleConnectRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/GoogleConnectRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/v1/auth/google/disconnect/:
+    post:
+      operationId: auth_google_disconnect_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordConfirmRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PasswordConfirmRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PasswordConfirmRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/v1/auth/google/nonce/:
+    post:
+      operationId: auth_google_nonce_create
+      parameters:
+      - in: header
+        name: X-Client-Platform
+        schema:
+          type: string
+          enum:
+          - native
+        description: 'Envie `native` no app Android/iOS: o refresh token vem no corpo
+          (para o Keychain/Keystore) em vez de cookie. No navegador, omita (refresh
+          em cookie HttpOnly).'
+      tags:
+      - auth
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Nonce'
+          description: ''
+        '503':
+          description: Login com Google desligado
   /api/v1/auth/login/:
     post:
       operationId: auth_login_create
@@ -1434,6 +1571,45 @@ components:
       - id
       - origin
       - start_date
+    GoogleConnectRequest:
+      type: object
+      properties:
+        credential:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: ID token emitido pelo Google.
+          maxLength: 4096
+        nonce:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - credential
+      - nonce
+      - password
+    GoogleCredentialRequest:
+      type: object
+      properties:
+        credential:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: ID token emitido pelo Google.
+          maxLength: 4096
+        nonce:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+      required:
+      - credential
+      - nonce
     HighlightsEnum:
       enum:
       - cheapest
@@ -1732,6 +1908,15 @@ components:
       required:
       - password
       - username
+    Nonce:
+      type: object
+      properties:
+        nonce:
+          type: string
+          description: Uso único, válido por 10 minutos; vai dentro do ID token pedido
+            ao Google.
+      required:
+      - nonce
     Notification:
       type: object
       properties:
@@ -2298,6 +2483,15 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Trip'
+    PasswordConfirmRequest:
+      type: object
+      properties:
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - password
     PatchedItineraryItemRequest:
       type: object
       description: Item do roteiro. A oferta guarda fonte, preço e data da consulta
@@ -2783,10 +2977,22 @@ components:
           readOnly: true
           description: 'Foto de perfil em 3 tamanhos ({''96'': url, ''256'': url,
             ''512'': url}) ou null. As URLs são imutáveis (hash no nome).'
+        has_password:
+          type: boolean
+          readOnly: true
+          description: Falso nas contas criadas pelo Google.
+        google_email:
+          type: string
+          format: email
+          nullable: true
+          readOnly: true
+          description: E-mail da conta Google conectada, ou null.
       required:
       - avatar
       - date_joined
       - email
+      - google_email
+      - has_password
       - id
       - username
   securitySchemes:

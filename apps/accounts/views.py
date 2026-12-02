@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import update_last_login
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import permissions, serializers, status
 from rest_framework.parsers import MultiPartParser
@@ -8,11 +9,15 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from . import avatars, services
+from . import avatars, google, services
 from .serializers import (
     AuthResponseSerializer,
     AvatarUploadSerializer,
+    GoogleConnectSerializer,
+    GoogleCredentialSerializer,
     LoginSerializer,
+    NonceSerializer,
+    PasswordConfirmSerializer,
     RefreshRequestSerializer,
     RegisterSerializer,
     UserSerializer,
@@ -34,11 +39,13 @@ PLATFORM_HEADER = OpenApiParameter(
 
 def _auth_response(request, user, access, refresh, status_code=status.HTTP_200_OK):
     data = {"access": access, "user": UserSerializer(user).data}
-    if services.is_native_client(request):
+    native = services.is_native_client(request)
+    if native:
         data["refresh"] = refresh
-        return Response(data, status=status_code)
     response = Response(data, status=status_code)
-    services.set_refresh_cookie(response, refresh)
+    response["Cache-Control"] = "no-store"  # nenhum navegador ou proxy pode guardar uma resposta com token
+    if not native:
+        services.set_refresh_cookie(response, refresh)
     return response
 
 
@@ -160,4 +167,71 @@ class AvatarView(APIView):
     @extend_schema(summary="Remover foto de perfil", responses={200: UserSerializer})
     def delete(self, request):
         avatars.remove(request.user)
+        return Response(UserSerializer(request.user, context={"request": request}).data)
+
+
+def _google_identity(request, serializer_class):
+    """Valida o corpo, confere o vínculo do nonce com o navegador e o ID token."""
+    payload = serializer_class(data=request.data)
+    payload.is_valid(raise_exception=True)
+    data = payload.validated_data
+    if "password" in data:  # senha primeiro: erro de digitação não gasta o nonce
+        google.require_password(request.user, data["password"])
+    if not services.nonce_matches_browser(request, data["nonce"]):
+        raise google.GoogleRejected()
+    return google.verify(data["credential"], data["nonce"])
+
+
+@extend_schema(tags=["auth"], parameters=[PLATFORM_HEADER])
+class GoogleNonceView(AuthThrottleMixin, APIView):
+    throttle_scope = "auth_nonce"
+
+    @extend_schema(request=None, responses={200: NonceSerializer, 503: OpenApiResponse(description="Login com Google desligado")})
+    def post(self, request):
+        nonce = google.issue_nonce()
+        response = Response({"nonce": nonce})
+        response["Cache-Control"] = "no-store"
+        if not services.is_native_client(request):
+            services.set_nonce_cookie(response, nonce, google.NONCE_SECONDS)
+        return response
+
+
+@extend_schema(tags=["auth"], parameters=[PLATFORM_HEADER])
+class GoogleLoginView(AuthThrottleMixin, APIView):
+    @extend_schema(
+        request=GoogleCredentialSerializer,
+        responses={200: AuthResponseSerializer, 201: AuthResponseSerializer,
+                   400: OpenApiResponse(description="Token recusado"), 409: OpenApiResponse(description="`account_exists`")},
+        description="Entra (200) ou cria a conta (201) com um ID token do Google. Peça antes um nonce em `/auth/google/nonce/`.",
+    )
+    def post(self, request):
+        user, created = google.sign_in(_google_identity(request, GoogleCredentialSerializer))
+        update_last_login(None, user)
+        code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        return _auth_response(request, user, *services.issue_tokens(user), status_code=code)
+
+
+@extend_schema(tags=["auth"])
+class GoogleConnectView(APIView):
+    """Conecta o Google à conta logada; exige a senha."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
+
+    @extend_schema(request=GoogleConnectSerializer, responses={200: UserSerializer}, parameters=[PLATFORM_HEADER])
+    def post(self, request):
+        google.connect(request.user, _google_identity(request, GoogleConnectSerializer))
+        return Response(UserSerializer(request.user, context={"request": request}).data)
+
+
+@extend_schema(tags=["auth"])
+class GoogleDisconnectView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
+
+    @extend_schema(request=PasswordConfirmSerializer, responses={200: UserSerializer})
+    def post(self, request):
+        payload = PasswordConfirmSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        google.disconnect(request.user, payload.validated_data["password"])
         return Response(UserSerializer(request.user, context={"request": request}).data)

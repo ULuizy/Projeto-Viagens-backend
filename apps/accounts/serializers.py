@@ -11,10 +11,20 @@ class UserSerializer(serializers.ModelSerializer):
         help_text="Foto de perfil em 3 tamanhos ({'96': url, '256': url, '512': url}) ou null. As URLs são imutáveis (hash no nome)."
     )
 
+    has_password = serializers.SerializerMethodField(help_text="Falso nas contas criadas pelo Google.")
+    google_email = serializers.SerializerMethodField(help_text="E-mail da conta Google conectada, ou null.")
+
     class Meta:
         model = User
-        fields = ("id", "username", "email", "date_joined", "avatar")
-        read_only_fields = fields
+        fields = ("id", "username", "email", "date_joined", "avatar", "has_password", "google_email")
+        read_only_fields = ("id", "username", "email", "date_joined")
+
+    def get_has_password(self, user) -> bool:
+        return user.has_usable_password()
+
+    @extend_schema_field(serializers.EmailField(allow_null=True))
+    def get_google_email(self, user):
+        return user.social_accounts.filter(provider="google").values_list("email", flat=True).first()
 
     @extend_schema_field(serializers.DictField(child=serializers.CharField(), allow_null=True))
     def get_avatar(self, user):
@@ -80,3 +90,20 @@ class AuthResponseSerializer(serializers.Serializer):
 
 class RefreshRequestSerializer(serializers.Serializer):
     refresh = serializers.CharField(required=False, help_text="Somente no app nativo; no navegador usa o cookie.")
+
+
+class NonceSerializer(serializers.Serializer):
+    nonce = serializers.CharField(help_text="Uso único, válido por 10 minutos; vai dentro do ID token pedido ao Google.")
+
+
+class GoogleCredentialSerializer(serializers.Serializer):
+    credential = serializers.CharField(max_length=4096, write_only=True, help_text="ID token emitido pelo Google.")
+    nonce = serializers.CharField(max_length=128, write_only=True)
+
+
+class GoogleConnectSerializer(GoogleCredentialSerializer):
+    password = serializers.CharField(write_only=True, style={"input_type": "password"})
+
+
+class PasswordConfirmSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True, style={"input_type": "password"})

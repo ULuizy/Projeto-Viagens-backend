@@ -2,13 +2,20 @@
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
+from django.utils.crypto import constant_time_compare
+from django.views.decorators.debug import sensitive_variables
+from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 
+@sensitive_variables()
 def issue_tokens(user):
     """Retorna (access, refresh) para o usuário."""
     refresh = RefreshToken.for_user(user)
+    # A biblioteca grava o token inteiro no banco (e o mostra no admin). A revogação usa só o `jti`: apagamos o texto,
+    # para que um vazamento do banco ou do painel não entregue sessões válidas.
+    OutstandingToken.objects.filter(jti=refresh["jti"]).update(token="")
     return str(refresh.access_token), str(refresh)
 
 
@@ -80,3 +87,23 @@ def ensure_trusted_origin(request):
     own_origin = f"{request.scheme}://{request.get_host()}"
     if origin != own_origin and origin not in settings.CORS_ALLOWED_ORIGINS:
         raise PermissionDenied("Origem não autorizada.")
+
+
+NONCE_COOKIE = "google_nonce"
+
+
+def set_nonce_cookie(response, nonce, max_age):
+    """No navegador, prende o nonce a quem o pediu: outro site não consegue concluir um login por você."""
+    options = settings.JWT_REFRESH_COOKIE
+    response.set_cookie(
+        NONCE_COOKIE, nonce, max_age=max_age, path=options["path"], domain=options["domain"],
+        secure=options["secure"], httponly=True, samesite=options["samesite"],
+    )
+
+
+def nonce_matches_browser(request, nonce):
+    """No app nativo não há cookie (e outro site não consegue enviar o header do app sem passar pelo CORS)."""
+    if is_native_client(request):
+        return True
+    ensure_trusted_origin(request)
+    return constant_time_compare(request.COOKIES.get(NONCE_COOKIE, ""), nonce)
