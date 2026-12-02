@@ -56,6 +56,11 @@ python manage.py runserver 8010                  # API em http://localhost:8010
 celery -A config worker --loglevel=info          # apenas se REDIS_URL estiver definido
 ```
 
+**Redis no Windows sem Docker (WSL):** `wsl -u root -- apt-get install -y redis-server` e
+`wsl -u root -- systemctl enable --now redis-server`; depois use `REDIS_URL=redis://127.0.0.1:6379/0`. O worker do
+Celery no Windows precisa do pool `solo`: `celery -A config worker --pool=solo --loglevel=info`. Com `REDIS_URL`
+definido, a pesquisa só termina se o worker estiver rodando.
+
 `manage.py` usa `config.settings.local`. Em produção, use `DJANGO_SETTINGS_MODULE=config.settings.production`,
 que é o padrão do `wsgi.py` e da imagem Docker com Gunicorn. Esse modo exige `DJANGO_SECRET_KEY`, PostgreSQL e Redis.
 
@@ -96,6 +101,7 @@ O frontend gera os tipos TypeScript a partir desse schema, então mudanças no c
 | GET/POST | `/api/v1/trips/{id}/itineraries/` | Listar / criar roteiro (`generate: true` = automático) |
 | GET/PATCH/DELETE | `/api/v1/itineraries/{id}/` | Roteiro com dias, itens, `summary` e `alerts` / renomear / excluir |
 | POST | `/api/v1/itineraries/{id}/items/` | Adicionar oferta a um dia |
+| POST | `/api/v1/itineraries/{id}/ai-suggestions/` | Sugestões da IA (OpenAI) para personalizar o roteiro (`message` opcional). **Não altera o roteiro.** 503 sem `OPENAI_API_KEY`, 502 se a OpenAI falhar; limite `ai` (10/hora por usuário) |
 | PATCH/DELETE | `/api/v1/itinerary-items/{id}/` | Editar (dia, horários, quantidade, notas) / remover |
 | GET/POST | `/api/v1/favorites/` | Favoritos do usuário / favoritar oferta (`{"offer": id}`, idempotente) |
 | GET | `/api/v1/favorites/ids/` | IDs das ofertas favoritadas (corações na interface) |
@@ -222,11 +228,17 @@ remover um fornecedor não altera views, serviços nem o frontend: todos devolve
 | Restaurantes / atrações / hospedagem | **Nominatim** (`nominatim_*`): busca grátis, sem cartão; **reserva do Google** | **Integrado, ligado por padrão** (sem nota, preço nem foto na maioria) | `OSM_CONTACT` |
 | Restaurantes / atrações / hospedagem | OpenStreetMap: Overpass (`osm_*`) | **Integrado, desligado por padrão** (o Overpass público recusa uso automatizado; veja *Overpass próprio*) | `OSM_CONTACT`, `OVERPASS_URL` |
 | Passagens aéreas | SerpApi (`serpapi_flights`): resultados do Google Flights | **Integrado** para comparação de voos disponíveis; compra externa quando houver link | `SERPAPI_API_KEY` |
+| Hospedagem | SerpApi (`serpapi_hotels`): Google Hotels, com diária por site de reservas | **Integrado**; substitui o Google Places de hospedagens (sem preço) quando ativo | `SERPAPI_API_KEY` |
+| Hospedagem (afiliados) | Hoteis.com, Expedia Group Travel Creator Program (`apps/affiliates`) | **Integrado** ("Reservar/Consultar na Hoteis.com"); precisa do seu modelo de link ou de links cadastrados | `AFFILIATE_PARTNERS`, `HOTEIS_COM_LINK_TEMPLATE` |
 | Hospedagem | Booking.com Demand API (`booking_accommodations`) | Estrutura pronta, **pendente de contrato** | `BOOKING_API_KEY`, `BOOKING_AFFILIATE_ID` |
 | Ônibus | Busbud (`busbud_buses`) | Estrutura pronta, **pendente de acesso de parceiro** | `BUSBUD_TOKEN` |
 | Ônibus | ClickBus (`clickbus_buses`) | Estrutura pronta, **pendente de acesso comercial** | `CLICKBUS_API_KEY` |
 | Ônibus | Buson (`buson_buses`) | Estrutura pronta, **pendente de acesso comercial** | `BUSON_API_KEY` |
 | Rotas e deslocamentos | Google Routes API (`google_routes`) | **Integrado** | `GOOGLE_MAPS_API_KEY` |
+| Geocodificação (endereço → coordenadas) | Google Geocoding API (`google_geocoding`); sem chave, usa o Nominatim | **Integrado** (opcional; `GEOCODING_PROVIDER` escolhe) | `GOOGLE_MAPS_API_KEY` |
+| Fotos de lugares | Google Places Photos (`google_places_photos`) | **Integrado** (cota própria) | `GOOGLE_MAPS_API_KEY` |
+| Mapa interativo | Google Maps JavaScript API (no **frontend**) | **Integrado**; sem chave, o front usa Leaflet/OpenStreetMap | `NUXT_PUBLIC_GOOGLE_MAPS_KEY` (frontend) |
+| Roteiro personalizado com IA | OpenAI API (`openai`), Chat Completions | **Integrado** (sugestões; nada é alterado sozinho) | `OPENAI_API_KEY`, `OPENAI_MODEL` |
 | Rotas e deslocamentos | OSRM sobre OpenStreetMap (`osrm`) | **Integrado** | `OSRM_URL` |
 
 Os provedores "pendentes" não fazem nenhuma chamada: ainda não há documentação pública nem acesso, e não inventamos
@@ -252,10 +264,12 @@ de lugares (restaurantes, atrações e hospedagens) e cada foto exibida usa 1 co
 
 1. No [Google Cloud](https://console.cloud.google.com), crie um projeto e **ative o faturamento** (o Google exige cartão,
    mesmo dentro da cota gratuita).
-2. Em *APIs e serviços → Biblioteca*, ative **Places API (New)** e, se for usar rotas, **Routes API**.
+2. Em *APIs e serviços → Biblioteca*, ative **Places API (New)** e, se for usar rotas, **Routes API**. Para a
+   geocodificação pelo Google, ative também a **Geocoding API**; para o mapa interativo do frontend, a **Maps JavaScript API**
+   (veja *Google Maps no mapa do roteiro* abaixo).
 3. Em *Faturamento → Orçamentos e alertas*, crie um **orçamento baixo com alertas por e-mail** (ex.: R$ 20). Em
    *APIs e serviços → Cotas*, você também pode fixar um teto diário de requisições por API no próprio Google.
-4. Em *Credenciais*, crie uma **chave de API** e restrinja-a à **Places API (New)** e à **Routes API**. A restrição por
+4. Em *Credenciais*, crie uma **chave de API** e restrinja-a à **Places API (New)**, à **Routes API** e à **Geocoding API**. A restrição por
    IP/servidor é obrigatória em produção; no teste local o IP de saída muda, então use só a restrição por API.
 5. No `travel-backend/.env`: `GOOGLE_MAPS_API_KEY=<sua chave>` (nunca versione o `.env`). Mantenha `PROVIDER_PROFILE=test`.
 6. `docker compose up -d`. No admin (**Search → Estado das APIs**), clique em **Testar conexão** em *Google Places*: usa uma
@@ -327,7 +341,7 @@ de contrato não têm teste (nenhuma chamada). Mensagens nunca incluem credencia
   parâmetros, cabeçalhos nem dados do usuário.
 - **Cache só quando permitido** (`cache_ttl` por provedor): Google = sem cache;
   OSM 24 h; geocodificação 30 dias. Pesquisas idênticas dentro do TTL não repetem chamadas.
-- Limites de uso da API pública: busca 20/min, fotos 120/min, rotas 60/min.
+- Limites de uso da API pública: busca 20/min, fotos 120/min, rotas 60/min, assistente de IA 10/hora por usuário.
 
 ### Termos dos fornecedores que o código respeita
 
@@ -339,6 +353,10 @@ de contrato não têm teste (nenhuma chamada). Mensagens nunca incluem credencia
 - **Nominatim:** 1 requisição/s para o app todo, User-Agent identificado e **proibido autocompletar** ao digitar;
   por isso o destino só é geocodificado ao pesquisar e fica em cache por 30 dias.
 - **OpenStreetMap:** dados © colaboradores, licença ODbL; a fonte é exibida na oferta.
+- **Google Geocoding e Maps JavaScript:** coordenadas ficam em cache por no máximo 30 dias (limite dos termos do Google); o mapa
+  exibe a atribuição do Google automaticamente. A chave do mapa é de navegador, separada da do servidor.
+- **OpenAI:** só dados do roteiro e da viagem são enviados, sem identificação do usuário. Confirme a política de retenção e
+  de uso de dados da sua conta OpenAI antes de publicar.
 
 ### Fotos (galeria de 1 a 3 por lugar)
 
@@ -358,6 +376,41 @@ primeira. O máximo por lugar é `PLACE_PHOTOS_MAX` (padrão 3). Fontes, da mais
   cobre todos. Sem foto, o frontend mostra a ilustração e o selo "Imagem ilustrativa".
 - Toda foto traz o crédito (autor e licença no Commons; autor no Google), exibido na galeria.
 
+### Geocodificação (Google Geocoding API ou Nominatim)
+
+`services/geocoding.geocode()` converte o nome do destino em coordenadas. Com `GOOGLE_MAPS_API_KEY` usa a **Google Geocoding
+API** (`google_geocoding`, restrita ao Brasil, em português); sem chave, o **Nominatim**. `GEOCODING_PROVIDER=google|nominatim`
+força um deles. Passa por `services/http.py` (timeout, retry, cota `google_geocoding` em `PROVIDER_DAILY_LIMITS` e log em
+`ProviderCall`) e o resultado fica em cache por 30 dias, o máximo que os termos do Google permitem para coordenadas.
+A Geocoding API é opcional: hoje só os provedores OpenStreetMap precisam das coordenadas do destino.
+
+### Google Maps no mapa do roteiro (Maps JavaScript API)
+
+O mapa roda no navegador, então usa uma chave **separada**, de navegador (pública por natureza), definida no **frontend**
+em `NUXT_PUBLIC_GOOGLE_MAPS_KEY`. Nunca reutilize a chave do servidor (`GOOGLE_MAPS_API_KEY`) ali. No Google Cloud, crie
+uma segunda chave, restrinja-a por **referenciador HTTP** (o domínio do app) e só à **Maps JavaScript API**. Sem a chave,
+ou se o Google a recusar, o mapa usa Leaflet com OpenStreetMap automaticamente. Detalhes no README do frontend.
+
+### Roteiro personalizado com IA (OpenAI)
+
+`POST /api/v1/itineraries/{id}/ai-suggestions/` pede à OpenAI **sugestões** para o roteiro (reordenar, horários,
+orçamento, ideias novas e dicas). Regras de segurança do código (`apps/itineraries/services/ai.py`):
+
+- **Só sugere, nunca altera**: o usuário aplica o que quiser pelas telas de edição (confirmação explícita).
+- A chave (`OPENAI_API_KEY`) fica só no backend; a chamada passa por `services/http.py` (timeout, retry, cota diária
+  `openai` em `PROVIDER_DAILY_LIMITS` e log de consumo em `ProviderCall`) e por um limite próprio de **10/hora por usuário**.
+- Vai para a OpenAI só o roteiro e a viagem (destino, datas, viajantes, orçamento, interesses, itens). **Nada que
+  identifique o usuário** (nome, e-mail, conta). Textos de fornecedores e do usuário são limpos, limitados e tratados
+  como dados (defesa contra injeção de prompt).
+- O modelo é instruído a **não inventar** preços, horários, avaliações nem lugares; preço desconhecido continua
+  desconhecido. A resposta é validada (tipos, tamanhos, dia e item existentes) e o que não passa é descartado.
+- Sem `OPENAI_API_KEY` o endpoint responde **503** (`ai_unavailable`); falha da OpenAI vira **502** (`ai_failed`).
+- `OPENAI_MODEL` (padrão `gpt-4o-mini`) e `OPENAI_TIMEOUT` podem ser trocados no `.env` sem mexer no código.
+  Confira preço e modelos atuais em [platform.openai.com](https://platform.openai.com/docs/models).
+
+Para ativar: `OPENAI_API_KEY=<sua chave>` no `.env`, reinicie a API e use **Testar conexão** em *OpenAI* no admin
+(lista os modelos, sem gastar tokens).
+
 ### Rotas e deslocamentos
 
 `GET /api/v1/routes/?origin_lat=&origin_lng=&destination_lat=&destination_lng=&mode=drive|walk` devolve distância e
@@ -367,16 +420,17 @@ rotas reais entre atividades (com cota, cache e fallback); o padrão é desligad
 
 ### Afiliados e monetização
 
-O ponto único é `BaseProvider.affiliate_url()` + `affiliate = True`: o provedor acrescenta o identificador de
+Para hospedagens, veja *Afiliados (Hoteis.com e outros parceiros)*. Para provedores de API, o ponto único é `BaseProvider.affiliate_url()` + `affiliate = True`: o provedor acrescenta o identificador de
 parceiro e a API marca a oferta com `is_affiliate`, que o frontend exibe como "link de parceiro". Nenhum provedor
 ativo usa afiliado hoje (os de ônibus e a Booking, quando integrados, usarão). Comissões e relatórios virão com os contratos.
 
-### Serviços reutilizáveis (assistente de IA futuro)
+### Serviços reutilizáveis (assistente de IA)
 
 `services/search_jobs.fetch_items(provider, query, categories)` consulta um provedor (cache, retry, cota e log) **sem
 gravar nada e sem depender de viagem/`SearchJob`**; `services/routing.get_route()` calcula rotas; `compare_offers`,
-`start_search` e os serviços de roteiro já são funções de serviço. O assistente chamará essas funções, usará dados
-reais e pedirá confirmação antes de alterar roteiros. GPT e Stripe continuam **não implementados**.
+`start_search` e os serviços de roteiro já são funções de serviço. O assistente de IA atual (`services/ai.py`) só sugere;
+se um dia ele passar a alterar roteiros, deve chamar essas funções e pedir confirmação antes. O chat livre e o Stripe
+continuam **não implementados**.
 
 ### Como adicionar um novo fornecedor
 
@@ -393,7 +447,8 @@ reais e pedirá confirmação antes de alterar roteiros. GPT e Stripe continuam 
 | Fornecedor | Custo (verifique a página, os preços mudam) | Acesso |
 |---|---|---|
 | OpenStreetMap | Grátis, uso leve nos servidores públicos | [Política do Nominatim](https://operations.osmfoundation.org/policies/nominatim/) · [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) |
-| Google Places (New) e Routes | Cobrança por consulta e por SKU, com franquia gratuita mensal por SKU (Text Search Pro e Enterprise ≈ US$ 25–35 por mil acima da franquia) | [Preços](https://developers.google.com/maps/billing-and-pricing/pricing) · [Places](https://developers.google.com/maps/documentation/places/web-service) · [Routes](https://developers.google.com/maps/documentation/routes) · [Políticas](https://developers.google.com/maps/documentation/places/web-service/policies) |
+| OpenAI | Cobrança por tokens, conforme o modelo escolhido | [Preços](https://openai.com/api/pricing/) · [Chat Completions](https://platform.openai.com/docs/api-reference/chat/create) |
+| Google Places (New), Routes, Geocoding e Maps JavaScript | Cobrança por consulta e por SKU, com franquia gratuita mensal por SKU (Text Search Pro e Enterprise ≈ US$ 25–35 por mil acima da franquia) | [Preços](https://developers.google.com/maps/billing-and-pricing/pricing) · [Places](https://developers.google.com/maps/documentation/places/web-service) · [Routes](https://developers.google.com/maps/documentation/routes) · [Políticas](https://developers.google.com/maps/documentation/places/web-service/policies) |
 | SerpApi | Consultas sujeitas ao plano e à cota contratados | [Google Flights API](https://serpapi.com/google-flights-api) · [Preços](https://serpapi.com/pricing) |
 | Booking.com Demand API | Parceria comercial (comissão), sob contrato | [Pré-requisitos](https://developers.booking.com/demand/docs/getting-started/prerequisites) |
 | Busbud | Programa de parceiros | [Parceria](https://www.busbud.com/en/distribution) |
@@ -404,7 +459,61 @@ reais e pedirá confirmação antes de alterar roteiros. GPT e Stripe continuam 
 
 O provedor `serpapi_flights` consulta o Google Flights pela SerpApi e reúne as opções de todas as companhias retornadas para a rota e as datas pesquisadas, sem filtrar por empresa. Configure `SERPAPI_API_KEY` no `.env`, mantenha `serpapi_flights` em `SEARCH_PROVIDERS` e reinicie a API e o worker. A ida e a volta são pesquisadas separadamente, para um adulto; o total para mais viajantes é estimado e deve ser confirmado para todo o grupo no fornecedor. A disponibilidade depende da rota, data e resultados retornados pelo Google Flights.
 
-A SerpApi não emite passagens. Quando disponível, o link abre a pesquisa geral no Google Flights, e não necessariamente a oferta escolhida; preços e disponibilidade devem ser confirmados no fornecedor. Cada pesquisa pode consumir até duas chamadas, uma por trecho; se uma falhar, a fonte de voos é informada como indisponível. O limite diário padrão é de 50 chamadas no perfil de teste e 200 em produção; o cache é de 10 minutos. Sem credencial, o provedor de demonstração continua identificado como fictício. Consulte a [documentação da SerpApi](https://serpapi.com/google-flights-api) e os limites do seu plano.
+A SerpApi não emite passagens. Quando disponível, o link abre a pesquisa geral no Google Flights, e não necessariamente a oferta escolhida; preços e disponibilidade devem ser confirmados no fornecedor. Cada pesquisa pode consumir até duas chamadas, uma por trecho; se uma falhar, a fonte de voos é informada como indisponível. O limite diário padrão é de 50 chamadas no perfil de teste e 200 em produção; o cache é de 30 minutos (a SerpApi também não cobra consultas idênticas em até 1 hora). Sem credencial, o provedor de demonstração continua identificado como fictício. Consulte a [documentação da SerpApi](https://serpapi.com/google-flights-api) e os limites do seu plano.
+
+## Hospedagens (SerpApi Google Hotels)
+
+O provedor `serpapi_hotels` faz **uma** chamada por pesquisa ao Google Hotels (primeira página, cerca de 20 propriedades)
+com o destino, o check-in/check-out e o número de hóspedes da viagem. Cada oferta traz a menor diária e o menor total da
+estadia (por quarto, não por pessoa), avaliação, fotos, comodidades e a diária de cada site de reservas (`deals`, do mais
+barato ao mais caro). Ofertas sem preço ficam com preço desconhecido (`null`), nunca zero. Anúncios patrocinados são
+ignorados. A resposta de busca não traz o link de cada site: eles só vêm na consulta de detalhes, que custa outra chamada,
+então os botões de reserva são montados pelo módulo de afiliados. Quando o Google Hotels está ativo, o Google Places deixa
+de listar hospedagens (`replaced_by`), para não duplicar. Se você definiu `SEARCH_PROVIDERS` no `.env`, inclua
+`serpapi_hotels`. Os destaques "mais econômica" e "melhor custo-benefício" seguem os critérios da API.
+
+## Afiliados (Hoteis.com e outros parceiros)
+
+O módulo `apps/affiliates` monta os links de reserva dos parceiros, registra os cliques e informa a comissão. Nada é
+vendido nem reservado no TripRoteiro: a compra termina no site do parceiro. A parceira principal é a **Hoteis.com**
+(Expedia Group), pelo Travel Creator Program (o Expedia.com.br foi descartado porque o Criador de Links rejeita o domínio).
+
+**Restrições dos Termos do programa (Expedia Group Creator & Affiliate Program).** Conclusões da leitura dos Termos pelo responsável
+pelo projeto (confira o texto oficial): a seção 3.2 permite links de afiliado em sites e aplicativos próprios, respeitadas as
+condições; a 11.3 permite comparar informações de terceiros compiladas sobre bases equivalentes; as **16.2 e 16.2.1 restringem a
+modificação de links gerados pelas ferramentas oficiais sem autorização**; e o Schedule 5 exige divulgação clara da relação comercial.
+Em consequência:
+
+1. **Links oficiais, sem nenhuma alteração.** Os links gerados no Creator Toolbox são cadastrados no admin (*Links de afiliado*): um por
+   destino (ex.: Porto Seguro) e um **geral** (destino em branco), usado como alternativa para os destinos sem link próprio. Eles são
+   entregues exatamente como foram gerados: `landingPage`, `camref`, `creativeref` e `adref` nunca são modificados. Datas, hóspedes e
+   hospedagem não seguem (o botão diz "Consultar"). O cadastro vale em até 1 minuto (cache). Sem link para o destino e sem link geral,
+   o botão não aparece.
+2. **Geração dinâmica desativada (trava `AFFILIATE_DYNAMIC_LINKS=False`).** O código para preencher um link-modelo com destino, datas e
+   hóspedes (`HOTEIS_COM_LINK_TEMPLATE` e `HOTEIS_COM_LANDING_TEMPLATE`, marcadores `{destination}`, `{city}`, `{check_in}`,
+   `{check_out}`, `{guests}`, `{hotel_name}`, `{nights}`; `{landing}` codificado duas vezes) continua no projeto, mas **fica
+   ignorado enquanto a trava estiver desligada**. Só ligue com **autorização por escrito** do Expedia Group (foi solicitado
+   esclarecimento ao suporte sobre geração automatizada de deep links). Não use `regionId`/`latLong` de um destino em outro.
+3. **Preços:** `AFFILIATE_SHOW_PRICES=False` até validar a comparação de preços e as condições comerciais. Os preços dos outros sites
+   aparecem na tabela só como informação, com o nome de cada site, e nunca ao lado do botão da parceira.
+4. **Divulgação:** o aviso de comissão aparece junto aos botões de reserva (card e detalhes) e vem da API (`booking_links[].disclosure`);
+   os links levam `rel="sponsored"`.
+
+Ligue com `AFFILIATE_PARTNERS=hoteis_com`; para desligar, remova da lista.
+
+**"Reservar" x "Consultar".** Com os links cadastrados, o botão é sempre **"Consultar na Hoteis.com"**. O "Reservar" só existe com a geração
+dinâmica ligada: quando o link identifica a hospedagem (o modelo tem `{hotel_name}`) **e** o Google Hotels listou a Hoteis.com entre os sites daquela hospedagem. Nos demais casos (link por destino
+ou hospedagem não listada) diz **"Consultar na Hoteis.com"**: abre a busca do destino, sem garantia de que o hotel esteja
+lá. A identificação é pelo nome, porque a fonte não informa o código do hotel na Hoteis.com.
+
+- **Preços:** `AFFILIATE_SHOW_PRICES=False` (padrão) não exibe preço no botão nem na linha da Hoteis.com. Com `True`, mostra-se
+  só a diária que o Google Hotels informou **para a Hoteis.com**, e só quando o botão for "Reservar" (geração dinâmica ligada).
+- **Cliques:** a API entrega um link de saída assinado e temporário (`/api/v1/go/<token>/`, `AFFILIATE_LINK_TTL`). Ao abrir,
+  o clique é registrado (`AffiliateClick`: parceiro, oferta, usuário opcional e domínio; sem IP nem URL) e há redirecionamento.
+  O link montado não aparece na listagem. Cliques ficam no admin; as comissões você acompanha no painel do programa.
+- **Novo parceiro** (Booking.com, ClickBus, Viator...): crie `partners/<parceiro>.py` (estenda `TemplateLinkPartner` se o
+  programa só entrega links gerados no painel; roteiro em `partners/base.py`), registre em `partners/__init__.py` e habilite em
+  `AFFILIATE_PARTNERS`. As regras de negócio (cliques, avisos, links assinados) não mudam.
 
 ## Foto de perfil
 
@@ -442,9 +551,9 @@ A SerpApi não emite passagens. Quando disponível, o link abre a pesquisa geral
   falta só relatório de comissões.
 - **Stripe:** planos e webhooks entrarão em um app próprio (ex.: `apps/billing`), com permissões por plano
   aplicadas nas views via DRF. As chaves já estão previstas no `.env.example`, comentadas.
-- **OpenAI:** um futuro app de assistente deve chamar os serviços existentes (`start_search`,
-  `compare_offers`, `add_offer`, `update_item`) e pedir confirmação do usuário antes de alterar o roteiro. A chave
-  fica só no backend.
+- **OpenAI:** já há a personalização do roteiro por sugestões (`ai-suggestions`). Um chat livre, ou um assistente que
+  altere o roteiro, deve chamar os serviços existentes (`start_search`, `compare_offers`, `add_offer`, `update_item`) e
+  pedir confirmação do usuário antes de alterar. A chave fica só no backend.
 
 ## Segurança e LGPD
 
@@ -452,7 +561,7 @@ A SerpApi não emite passagens. Quando disponível, o link abre a pesquisa geral
   cookies seguros, HSTS configurável e redirecionamento para HTTPS.
 - Todas as consultas são filtradas pelo usuário autenticado, com testes de isolamento.
 - Limites de requisição: login/cadastro 10/min (`auth`), renovação de sessão 60/min (`auth_refresh`, separado
-  para não deslogar quem abre o app várias vezes), pesquisa 20/min, anônimo 30/min, usuário 300/min.
+  para não deslogar quem abre o app várias vezes), pesquisa 20/min, assistente de IA 10/hora (`ai`), anônimo 30/min, usuário 300/min.
 - Coleta mínima de dados da conta; o usuário pode excluir a conta com seus dados.
 
 ## Limitações

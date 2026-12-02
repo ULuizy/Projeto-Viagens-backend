@@ -68,7 +68,7 @@ class ProviderStatusAdmin(admin.ModelAdmin):
             **self.admin_site.each_context(request),
             "title": "Estado das conexões com as APIs",
             "opts": self.model._meta,
-            "apis": status.collect(),
+            "apis": status.attach_real_quotas(status.collect()),
             "now": timezone.now(),
         }
         return TemplateResponse(request, "admin/search/provider_status.html", context)

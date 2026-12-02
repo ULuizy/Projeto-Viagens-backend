@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "apps.itineraries",
     "apps.favorites",
     "apps.notifications",
+    "apps.affiliates",
 ]
 
 MIDDLEWARE = [
@@ -163,6 +164,8 @@ REST_FRAMEWORK = {
         "avatar": "10/minute",  # envio/remoção de foto de perfil (reprocessa a imagem)
         "photo": "120/minute",  # fotos de fornecedores (cada uma pode custar uma chamada)
         "routes": "60/minute",
+        "ai": "10/hour",  # assistente de IA (cada chamada custa tokens)
+        "go": "60/minute",  # saída para parceiros de afiliados (registra o clique)
     },
 }
 
@@ -225,13 +228,21 @@ SEARCH_PROVIDERS = env_list(
     "SEARCH_PROVIDERS",
     "google_places_restaurants,google_places_attractions,google_places_accommodations,"
     "nominatim_restaurants,nominatim_attractions,nominatim_accommodations,"
-    "serpapi_flights,"
+    "serpapi_flights,serpapi_hotels,"
     "booking_accommodations,busbud_buses,clickbus_buses,buson_buses,"
     "demo_flights,demo_buses,demo_accommodations,demo_restaurants,demo_attractions",
 )
 
 # Credenciais e opções dos fornecedores. Só existem no backend, lidas do ambiente (.env), nunca versionadas.
-GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY")  # Places API (New) e Routes API
+GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY")  # Places API (New), Routes API e Geocoding API
+# Geocodificação de destinos: "google" (Geocoding API; exige GOOGLE_MAPS_API_KEY) ou "nominatim" (OpenStreetMap, grátis).
+# Vazio = Google quando houver chave, senão Nominatim.
+GEOCODING_PROVIDER = env("GEOCODING_PROVIDER", "")
+# OpenAI: personalização do roteiro com IA. Chave só no backend; sem chave, o recurso fica indisponível (HTTP 503).
+OPENAI_API_KEY = env("OPENAI_API_KEY")
+OPENAI_MODEL = env("OPENAI_MODEL", "gpt-4o-mini")
+OPENAI_URL = env("OPENAI_URL", "https://api.openai.com/v1")
+OPENAI_TIMEOUT = env_int("OPENAI_TIMEOUT", 45)
 # Campos pedidos ao Google: define o SKU cobrado. Pro = sem avaliações; Enterprise = com avaliações e faixa de preço.
 GOOGLE_PLACES_TIER = env("GOOGLE_PLACES_TIER", "enterprise")  # "pro" ou "enterprise"
 OSM_CONTACT = env("OSM_CONTACT")  # e-mail ou URL do responsável: exigido pela política do Nominatim (User-Agent)
@@ -251,8 +262,8 @@ BUSON_API_KEY = env("BUSON_API_KEY")
 # PROVIDER_DAILY_LIMITS sempre prevalecem. O perfil só define limites: a chave e o resto vêm do .env.
 PROVIDER_PROFILE = env("PROVIDER_PROFILE", "test")
 _PROFILE_LIMITS = {
-    "test": "google_places=30,google_places_photos=30,google_routes=30,serpapi=50,nominatim=1000,wikimedia_commons=500",
-    "production": "google_places=300,google_places_photos=1500,google_routes=300,serpapi=200,nominatim=5000,wikimedia_commons=5000",
+    "test": "google_places=30,google_places_photos=30,google_routes=30,google_geocoding=30,openai=30,serpapi=50,nominatim=1000,wikimedia_commons=500",
+    "production": "google_places=300,google_places_photos=1500,google_routes=300,google_geocoding=300,openai=500,serpapi=200,nominatim=5000,wikimedia_commons=5000",
 }
 if PROVIDER_PROFILE not in _PROFILE_LIMITS:
     raise ValueError("PROVIDER_PROFILE deve ser 'test' ou 'production'.")
@@ -289,3 +300,21 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": env("DJANGO_LOG_LEVEL", "INFO")},
 }
+
+
+# --- Afiliados (apps/affiliates) ------------------------------------------------
+# Parceiros ligados, separados por vírgula (hoje: hoteis_com). Vazio = nenhum botão de reserva de parceiro.
+AFFILIATE_PARTNERS = env_list("AFFILIATE_PARTNERS", "")
+# Hoteis.com (Expedia Group Travel Creator Program): modelo de link copiado do SEU painel, com marcadores
+# {destination}, {check_in}, {check_out}, {guests}, {hotel_name} e {nights}. Vazio = usa os links cadastrados no admin.
+HOTEIS_COM_LINK_TEMPLATE = env("HOTEIS_COM_LINK_TEMPLATE")
+# Página de destino dentro do link ({landing}), com os mesmos marcadores (mais {city}). Veja o README.
+HOTEIS_COM_LANDING_TEMPLATE = env("HOTEIS_COM_LANDING_TEMPLATE")
+# Mostra ao lado do botão a diária que o Google Hotels informou para o parceiro (só com link da hospedagem).
+# TRAVA: geração dinâmica de links (preencher o modelo com destino/datas/hóspedes a cada pesquisa). Os Termos do Expedia
+# Group Creator & Affiliate Program (seções 16.2 e 16.2.1) restringem a modificação de links gerados pelas ferramentas
+# oficiais sem autorização. Mantenha False até haver autorização por escrito; com False, os modelos acima são ignorados
+# e só os links cadastrados no admin (AffiliateLink), usados sem nenhuma alteração, valem.
+AFFILIATE_DYNAMIC_LINKS = env_bool("AFFILIATE_DYNAMIC_LINKS", False)
+AFFILIATE_SHOW_PRICES = env_bool("AFFILIATE_SHOW_PRICES", False)
+AFFILIATE_LINK_TTL = env_int("AFFILIATE_LINK_TTL", 6 * 3600)  # validade do link assinado de saída

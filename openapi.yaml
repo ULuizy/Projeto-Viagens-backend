@@ -405,6 +405,43 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/itineraries/{id}/ai-suggestions/:
+    post:
+      operationId: itineraries_ai_suggestions_create
+      summary: Sugestões de personalização com IA (não altera o roteiro)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este roteiro.
+        required: true
+      tags:
+      - itineraries
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AiRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AiRequestRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiResponse'
+          description: ''
+        '502':
+          description: No response body
+        '503':
+          description: No response body
   /api/v1/itineraries/{id}/items/:
     post:
       operationId: itineraries_items_create
@@ -639,6 +676,13 @@ paths:
       summary: Comparar ofertas da pesquisa (inclusive parciais)
       parameters:
       - in: query
+        name: airline
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 60
+        description: 'Voos: parte do nome da companhia.'
+      - in: query
         name: category
         schema:
           enum:
@@ -694,11 +738,24 @@ paths:
           * `restaurant` - Restaurante
           * `attraction` - Atração
       - in: query
+        name: max_duration
+        schema:
+          type: integer
+          minimum: 1
+        description: 'Transporte: duração máxima em minutos.'
+      - in: query
         name: max_price
         schema:
           type: string
           format: decimal
           pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+      - in: query
+        name: max_stops
+        schema:
+          type: integer
+          maximum: 5
+          minimum: 0
+        description: 'Voos: máximo de escalas (0 = só diretos).'
       - in: query
         name: min_rating
         schema:
@@ -713,6 +770,7 @@ paths:
           - price
           - -rating
           - duration
+          - stops
           - departure
           type: string
           default: price
@@ -722,6 +780,7 @@ paths:
           * `price` - Menor custo estimado
           * `-rating` - Melhor avaliação
           * `duration` - Menor duração
+          * `stops` - Menos escalas
           * `departure` - Horário de partida
       tags:
       - search
@@ -1028,6 +1087,57 @@ components:
         * `pousada` - Pousada
         * `hostel` - Hostel
         * `apartment` - Apartamento / casa
+    AiRequestRequest:
+      type: object
+      properties:
+        message:
+          type: string
+          default: ''
+          description: 'Pedido opcional do viajante (ex.: "quero um roteiro mais tranquilo").'
+          maxLength: 500
+    AiResponse:
+      type: object
+      properties:
+        summary:
+          type: string
+        suggestions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiSuggestion'
+        questions:
+          type: array
+          items:
+            type: string
+        disclaimer:
+          type: string
+      required:
+      - disclaimer
+      - questions
+      - suggestions
+      - summary
+    AiSuggestion:
+      type: object
+      properties:
+        type:
+          $ref: '#/components/schemas/TypeEnum'
+        day:
+          type: integer
+          nullable: true
+          description: Número do dia a que se refere, se houver.
+        item_id:
+          type: integer
+          nullable: true
+          description: Item do roteiro a que se refere, se houver.
+        title:
+          type: string
+        reason:
+          type: string
+      required:
+      - day
+      - item_id
+      - reason
+      - title
+      - type
     Alert:
       type: object
       properties:
@@ -1068,6 +1178,49 @@ components:
     BlankEnum:
       enum:
       - ''
+    BookingLink:
+      type: object
+      description: Botão de reserva de um parceiro de afiliados. Só a compra no parceiro;
+        o TripRoteiro não vende.
+      properties:
+        partner:
+          type: string
+        label:
+          type: string
+          description: 'Nome do parceiro, ex.: Hoteis.com.'
+        url:
+          type: string
+          description: 'Link de saída do TripRoteiro: registra o clique e redireciona
+            ao parceiro.'
+        price_per_night:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+          description: Diária que a fonte informou para ESTE parceiro; nulo se ela
+            não trouxe o preço dele.
+        matches_property:
+          type: boolean
+          description: 'True: o link leva à hospedagem, que o parceiro lista (''Reservar'').
+            False: consulta no destino (''Consultar'').'
+        listed_source:
+          type: string
+          description: Nome do parceiro entre os sites da oferta (para casar com `deals`);
+            vazio se não listado.
+        free_cancellation:
+          type: boolean
+        disclosure:
+          type: string
+          description: Aviso de comissão a exibir junto ao botão.
+      required:
+      - disclosure
+      - free_cancellation
+      - label
+      - listed_source
+      - matches_property
+      - partner
+      - price_per_night
+      - url
     BudgetTypeEnum:
       enum:
       - total
@@ -1310,8 +1463,9 @@ components:
           readOnly: true
         number:
           type: integer
-          maximum: 32767
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           title: Dia
         date:
           type: string
@@ -1335,8 +1489,9 @@ components:
           readOnly: true
         number:
           type: integer
-          maximum: 32767
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           title: Dia
         date:
           type: string
@@ -1351,8 +1506,9 @@ components:
       properties:
         number:
           type: integer
-          maximum: 32767
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           title: Dia
         date:
           type: string
@@ -1625,6 +1781,52 @@ components:
         arrival_airport:
           type: string
           readOnly: true
+        stops:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 'Voos: número de escalas (0 = direto); nulo se desconhecido.'
+        airlines:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: 'Voos: companhias do itinerário.'
+        flight_numbers:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: 'Voos: números dos voos, quando informados pela fonte.'
+        amenities:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: 'Hospedagens: comodidades informadas pela fonte.'
+        deals:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+          description: 'Hospedagens: diária de cada site de reservas, da mais barata
+            à mais cara.'
+        stay_total:
+          type: string
+          readOnly: true
+          description: 'Hospedagens: menor total da estadia, quando informado.'
+        booking_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingLink'
+          readOnly: true
+          description: 'Hospedagens: botões de reserva de parceiros de afiliados.'
+        price_level:
+          type: string
+          readOnly: true
+          description: 'Voos: avaliação do preço pelo Google Flights (low, typical,
+            high), se informada.'
         category:
           $ref: '#/components/schemas/OfferCategoryEnum'
         kind:
@@ -1673,8 +1875,9 @@ components:
           nullable: true
         rating_count:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           nullable: true
         address:
           type: string
@@ -1706,8 +1909,9 @@ components:
           nullable: true
         duration_minutes:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           nullable: true
         opens_at:
           type: string
@@ -1719,8 +1923,9 @@ components:
           nullable: true
         visit_minutes:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           nullable: true
           title: Tempo médio de visita
         cuisine:
@@ -1744,13 +1949,18 @@ components:
           type: integer
           nullable: true
       required:
+      - airlines
+      - amenities
       - arrival_airport
       - arrival_local
+      - booking_links
       - category
       - data_kind
+      - deals
       - departure_airport
       - departure_local
       - estimated_total
+      - flight_numbers
       - highlights
       - id
       - image_credit
@@ -1760,9 +1970,12 @@ components:
       - is_affiliate
       - is_stale
       - kind
+      - price_level
       - provider
       - provider_label
       - retrieved_at
+      - stay_total
+      - stops
       - title
     OfferCategoryEnum:
       enum:
@@ -1867,8 +2080,9 @@ components:
           nullable: true
         rating_count:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           nullable: true
         address:
           type: string
@@ -1900,8 +2114,9 @@ components:
           nullable: true
         duration_minutes:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           nullable: true
         opens_at:
           type: string
@@ -1913,8 +2128,9 @@ components:
           nullable: true
         visit_minutes:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           nullable: true
           title: Tempo médio de visita
         cuisine:
@@ -2431,6 +2647,20 @@ components:
       - end_date
       - origin
       - start_date
+    TypeEnum:
+      enum:
+      - reorder
+      - timing
+      - budget
+      - add_idea
+      - tip
+      type: string
+      description: |-
+        * `reorder` - reorder
+        * `timing` - timing
+        * `budget` - budget
+        * `add_idea` - add_idea
+        * `tip` - tip
     User:
       type: object
       properties:

@@ -20,7 +20,7 @@ O foco inicial é um MVP funcional, simples, modular e escalável. Priorizar via
 - Testes automatizados com Django/DRF.
 
 ### Futuro (não implementar no MVP)
-- OpenAI API (GPT): assistente de viagens com chat.
+- OpenAI API: chat livre do assistente de viagens (a personalização do roteiro por sugestões já existe; veja §6).
 - Stripe: assinaturas e pagamentos de recursos premium.
 - Programas de afiliados, parcerias e publicidade identificada.
 
@@ -120,22 +120,45 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
 - **Fotos:** cada lugar tem uma galeria de 1 a `PLACE_PHOTOS_MAX` fotos (`images` na API), vindas das APIs: Google
   Places (links assinados e temporários em `/api/v1/offers/{id}/photo/?i=`, sem expor a chave) e Wikimedia Commons
   (grátis; só fotos do próprio lugar, nunca de outro). Toda foto exibe o crédito.
-- **Passagens aéreas:** comparar todas as companhias retornadas pela SerpApi, indicando preço, fonte e data. A compra é externa quando houver link disponível; não prometer emissão dentro do sistema.
+- **Passagens aéreas:** comparar todas as companhias retornadas pela SerpApi (sem restringir a companhias específicas; voos diretos e com escalas, sem duplicatas), com destaques de mais barato, mais rápido e melhor custo-benefício, filtros e ordenação, indicando preço, fonte e data. A compra é externa quando houver link disponível; não prometer emissão dentro do sistema.
+- **Hospedagens e afiliados:** `serpapi_hotels` (Google Hotels via SerpApi, 1 chamada por pesquisa) traz diária, total da
+  estadia, avaliação, fotos, comodidades e o preço de cada site (`deals`), sem limitar a hospedagens da parceira; substitui o
+  Google Places de hospedagens (`replaced_by`). Os botões de reserva vêm de `apps/affiliates` (parceiros em `partners/`,
+  ligados em `AFFILIATE_PARTNERS`; hoje `hoteis_com`), com link de saída assinado que registra o clique (`AffiliateClick`).
+  **Restrições dos Termos do Expedia Group Creator & Affiliate Program** (3.2, 11.3, 16.2, 16.2.1, Schedule 5):
+  - links de afiliado podem ser usados em sites e aplicativos próprios; comparar informações de terceiros é permitido sobre bases
+    equivalentes; a relação comercial deve ser divulgada com clareza (aviso de comissão junto aos botões de reserva);
+  - **é proibido modificar links gerados pelas ferramentas oficiais sem autorização**: nunca alterar `landingPage`, `camref`,
+    `creativeref` nem `adref`, nem inventar parâmetros. Os links oficiais ficam cadastrados no admin (`AffiliateLink`), um por destino
+    e um geral como alternativa, e são entregues sem nenhuma alteração (botão "Consultar");
+  - a geração dinâmica (`HOTEIS_COM_LINK_TEMPLATE`/`HOTEIS_COM_LANDING_TEMPLATE`) fica **desativada** pela trava
+    `AFFILIATE_DYNAMIC_LINKS=False`; só ligar com autorização por escrito do Expedia Group;
+  - `AFFILIATE_SHOW_PRICES=False` até validar a comparação de preços e as condições comerciais; o preço ao lado do botão, se um
+    dia ligado, é sempre o do próprio parceiro. Sem compra dentro do app.
 - **Arquivos enviados (foto de perfil):** sempre pelo storage padrão do Django (`local` em desenvolvimento, `s3`/CDN em
   produção), nunca em disco do servidor da API. Reprocessar o upload (WebP em vários tamanhos, sem EXIF), validar por
   decodificação, nomes com hash do conteúdo e cache imutável. Apagar os arquivos ao remover a foto ou excluir a conta (LGPD).
 - **Rotas:** `services/routing.py` (Google Routes, OSRM) com fallback em linha reta sinalizado como estimativa.
+- **Geocodificação:** `services/geocoding.py` usa a Google Geocoding API quando há `GOOGLE_MAPS_API_KEY` (opcional) e o Nominatim
+  como reserva; `GEOCODING_PROVIDER` força um deles. Cota `google_geocoding`, cache de 30 dias (máximo dos termos do Google).
+- **Mapa (Maps JavaScript API):** roda no frontend com uma chave **de navegador separada** (`NUXT_PUBLIC_GOOGLE_MAPS_KEY`),
+  restrita por referenciador HTTP e só a essa API; é a única exceção, inevitável, à regra de chaves só no backend. Nunca
+  reutilizar a chave do servidor. Sem chave ou se o Google recusar, o mapa usa Leaflet/OpenStreetMap.
+- **IA no roteiro (OpenAI):** `itineraries/services/ai.py` + `search/services/openai_chat.py`; `POST /api/v1/itineraries/{id}/ai-suggestions/`.
+  **Só sugere, nunca altera o roteiro.** Chave só no backend (`OPENAI_API_KEY`, `OPENAI_MODEL`), chamada por `services/http.py`
+  (cota `openai`, log em `ProviderCall`) e limite `ai` por usuário. Não enviar dados que identifiquem o usuário; tratar textos de
+  fornecedores como dados (injeção de prompt); não inventar preços/horários/lugares; validar a saída do modelo.
 - **Afiliados:** `BaseProvider.affiliate_url()` e `affiliate = True`; a API expõe `is_affiliate` e a interface
   identifica o link de parceiro.
 - **Preparado para o assistente de IA:** `fetch_items()`, `get_route()`, `compare_offers()` e os serviços de
-  roteiro funcionam sem HTTP/`SearchJob`. GPT e Stripe continuam fora do escopo atual.
+  roteiro funcionam sem HTTP/`SearchJob`. O chat livre de IA e o Stripe continuam fora do escopo atual.
 
 ## 8. Monetização e evolução
 
 Preparar a arquitetura para evolução sem implementar módulos vazios ou integrações prematuras:
 - Afiliados: links de reserva e indicação comercial transparente.
 - Stripe: planos premium e assinaturas; processamento e webhooks seguros no backend futuramente.
-- OpenAI API: chat contextual que consulte os serviços já existentes, use dados reais e solicite confirmação antes de alterar roteiros. Chaves e chamadas de IA apenas no backend.
+- OpenAI API: a personalização do roteiro por sugestões já existe (somente sugere). Um chat contextual ou um assistente que altere roteiros deve consultar os serviços já existentes, usar dados reais e solicitar confirmação antes de alterar. Chaves e chamadas de IA apenas no backend.
 
 ## 9. Regras de desenvolvimento
 
@@ -150,4 +173,4 @@ Preparar a arquitetura para evolução sem implementar módulos vazios ou integr
 
 ## 11. Critérios de conclusão
 
-O usuário consegue se cadastrar, criar uma viagem, pesquisar e comparar opções, montar e editar um roteiro diário, visualizar custos e orçamento, salvar o roteiro e acessar links de reserva disponíveis. Pesquisas sem provedores reais configurados devem estar claramente identificadas como demonstração. Ambos os projetos devem executar localmente conforme seus READMEs, com testes essenciais e documentação da API funcionando. GPT e Stripe ficam para uma fase futura.
+O usuário consegue se cadastrar, criar uma viagem, pesquisar e comparar opções, montar e editar um roteiro diário, visualizar custos e orçamento, salvar o roteiro e acessar links de reserva disponíveis. Pesquisas sem provedores reais configurados devem estar claramente identificadas como demonstração. Ambos os projetos devem executar localmente conforme seus READMEs, com testes essenciais e documentação da API funcionando. O chat livre de IA e o Stripe ficam para uma fase futura.

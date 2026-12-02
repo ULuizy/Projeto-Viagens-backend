@@ -18,12 +18,16 @@ def get_providers():
     Provedores que devem rodar, na ordem configurada.
 
     - Provedores reais sem credenciais são ignorados.
+    - Os que declaram `replaced_by` saem quando o substituto está ativo (ex.: Google Places de hospedagens, sem
+      preço, quando o Google Hotels está ligado).
     - Os de reserva (is_fallback, ex.: Nominatim) só entram para serviços que nenhum provedor real principal
       (ex.: Google Places) cobre, para não duplicar os mesmos lugares.
     - Os de demonstração só entram para serviços que nenhum provedor real ativo cobre,
       assim os dados fictícios deixam de aparecer à medida que as integrações são ativadas.
     """
     configured = [p for p in _load(tuple(settings.SEARCH_PROVIDERS)) if p.is_demo or p.is_configured()]
+    active = {p.name for p in configured}
+    configured = [p for p in configured if not set(p.replaced_by) & active]
     primary = {s for p in configured if not p.is_demo and not p.is_fallback for s in p.services}
     configured = [p for p in configured if not (p.is_fallback and set(p.services) & primary)]
     covered = {s for p in configured if not p.is_demo for s in p.services}

@@ -28,7 +28,7 @@ class Command(BaseCommand):
             for offer in kept.distinct():
                 offer.latitude = offer.longitude = None
                 offer.image_url = ""
-                offer.extra = {k: v for k, v in offer.extra.items() if not k.startswith(("photo_", "image_"))}
+                offer.extra = {k: v for k, v in offer.extra.items() if k != "photos" and not k.startswith(("photo_", "image_"))}
                 offer.save(update_fields=["latitude", "longitude", "image_url", "extra"])
                 scrubbed += 1
             self.stdout.write(f"{provider.name}: {removed} removidas, {scrubbed} anonimizadas")

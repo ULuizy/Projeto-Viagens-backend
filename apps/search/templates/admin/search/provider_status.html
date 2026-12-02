@@ -4,7 +4,7 @@
 {% endblock %}
 {% block content %}
 <p>
-  Estado calculado pela configuração e pelo log de chamadas, sem fazer nenhuma consulta nova (custo zero). O botão <strong>Testar conexão</strong> faz uma única chamada mínima à API (conta na cota diária).
+  Estado calculado pela configuração e pelo log de chamadas, sem consultas pagas. A <strong>cota real</strong> da SerpApi vem da API de conta dela (gratuita, não conta como busca; atualizada a cada 5 min). O botão <strong>Testar conexão</strong> faz uma única chamada mínima à API (conta na cota diária).
   As chaves nunca são exibidas: só se estão definidas. Para ligar ou desligar, edite <code>SEARCH_PROVIDERS</code> e as
   credenciais no <code>.env</code> e reinicie. Atualizado em {{ now|date:"d/m/Y H:i:s" }}.
 </p>
@@ -28,7 +28,19 @@
           <code>{{ name }}</code> {% if ok %}<span style="color:green">&#10004; definida</span>{% else %}<span style="color:#b00">&#10008; ausente</span>{% endif %}<br>
         {% empty %}<small>não exige</small>{% endfor %}
       </td>
-      <td>{{ api.calls_today }}{% if api.daily_limit %} / {{ api.daily_limit }}{% else %} <small>(sem limite)</small>{% endif %}</td>
+      <td>
+        {{ api.calls_today }}{% if api.daily_limit %} / {{ api.daily_limit }}{% else %} <small>(sem limite)</small>{% endif %}
+        <small style="display:block">limite diário deste app</small>
+        {% if api.real_quota %}
+        <div style="margin-top:6px;padding:4px 6px;border-left:3px solid {% if api.real_quota.left > 0 %}green{% else %}#b00{% endif %}">
+          <strong>Cota real (SerpApi): {{ api.real_quota.left }} de {{ api.real_quota.per_month }} restantes</strong><br>
+          <small>{{ api.real_quota.used }} usadas no mês · plano {{ api.real_quota.plan }}{% if api.real_quota.renews %} · renova em {{ api.real_quota.renews }}{% endif %}{% if api.real_quota.per_hour_limit %} · até {{ api.real_quota.per_hour_limit }}/h{% endif %}</small>
+        </div>
+        {% elif api.api == "serpapi" and api.state.0 != "Desligada" and api.state.0 != "Sem credenciais" %}
+        <small style="display:block;margin-top:6px">Cota real indisponível agora (consulta à conta SerpApi falhou).</small>
+        {% endif %}
+        {% if api.quota_hint %}<small style="display:block;margin-top:6px;max-width:22em">{{ api.quota_hint }}</small>{% endif %}
+      </td>
       <td>{{ api.ok_24h }} ok · {{ api.failed_24h }} com falha</td>
       <td>
         {% if api.last_call %}{{ api.last_call.created_at|date:"d/m H:i:s" }}<br>

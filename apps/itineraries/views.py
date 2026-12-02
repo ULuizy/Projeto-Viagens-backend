@@ -3,12 +3,17 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 
+from apps.search.providers.base import ProviderError
 from apps.trips.models import Trip
 
 from .models import Itinerary, ItineraryDay, ItineraryItem
 from .serializers import (
+    AiRequestSerializer,
+    AiResponseSerializer,
     ItemMoveSerializer,
     ItineraryCreateSerializer,
     ItineraryDetailSerializer,
@@ -16,10 +21,29 @@ from .serializers import (
     ItineraryItemSerializer,
     ItinerarySerializer,
 )
+from .services.ai import AiUnavailable, personalize
 from .services.alerts import build_alerts
 from .services.costs import cost_summary
 from .services.editing import add_offer, move_item, remove_item, update_item
 from .services.generation import create_itinerary, generate_itinerary
+
+
+class AiRateThrottle(UserRateThrottle):
+    """Limite próprio do assistente de IA (cada chamada custa tokens), por usuário."""
+
+    scope = "ai"
+
+
+class AiUnavailableError(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_code = "ai_unavailable"
+    default_detail = "O assistente de IA não está disponível no momento."
+
+
+class AiFailedError(APIException):
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_code = "ai_failed"
+    default_detail = "Não foi possível obter sugestões da IA agora. Tente novamente em instantes."
 
 
 def itinerary_detail_response(itinerary, request, status_code=status.HTTP_200_OK):
@@ -94,6 +118,25 @@ class ItineraryViewSet(
         data = dict(payload.validated_data)
         item = add_offer(data.pop("day"), data.pop("offer"), **data)
         return Response(ItineraryItemSerializer(item, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(
+        summary="Sugestões de personalização com IA (não altera o roteiro)",
+        request=AiRequestSerializer,
+        responses={200: AiResponseSerializer, 502: None, 503: None},
+    )
+    @action(detail=True, methods=["post"], url_path="ai-suggestions", throttle_classes=[AiRateThrottle])
+    def ai_suggestions(self, request, pk=None):
+        itinerary = Itinerary.objects.select_related("trip").prefetch_related("days").get(pk=self.get_object().pk)
+        payload = AiRequestSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        items = list(ItineraryItem.objects.filter(day__itinerary=itinerary).select_related("offer").order_by("day__number", "position", "id"))
+        try:
+            result = personalize(itinerary, items, cost_summary(itinerary, items), payload.validated_data["message"])
+        except AiUnavailable:
+            raise AiUnavailableError from None
+        except ProviderError:
+            raise AiFailedError from None
+        return Response(AiResponseSerializer(result).data)
 
 
 @extend_schema(tags=["itineraries"])

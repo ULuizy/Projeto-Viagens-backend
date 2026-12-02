@@ -19,6 +19,7 @@ CATALOG = {
     "osm_attractions": f"{P}.attractions.osm.OsmAttractionProvider",
     # Hospedagem
     "google_places_accommodations": f"{P}.accommodations.google_places.GooglePlacesAccommodationProvider",
+    "serpapi_hotels": f"{P}.accommodations.serpapi.SerpApiHotelProvider",
     "osm_accommodations": f"{P}.accommodations.osm.OsmAccommodationProvider",
     "booking_accommodations": f"{P}.accommodations.booking.BookingAccommodationProvider",
     # Passagens aéreas

@@ -20,6 +20,7 @@ class GooglePlacesAccommodationProvider(GooglePlacesProvider):
     services = ("accommodation",)
     query_text = "hotéis e pousadas"
     included_type = "lodging"
+    replaced_by = ("serpapi_hotels",)  # o Google Hotels traz as mesmas hospedagens, já com diárias
 
     def search(self, query, categories, timeout):
         self.query_text = QUERIES.get(query.accommodation_type, "hotéis e pousadas")

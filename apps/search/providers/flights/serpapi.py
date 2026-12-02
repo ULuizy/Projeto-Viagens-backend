@@ -56,6 +56,19 @@ def airline_logos(item, flights):
     return logos
 
 
+def itinerary_key(item, flights):
+    """Identifica o mesmo itinerário repetido na resposta (ex.: em best_flights e other_flights)."""
+    return tuple(
+        (f.get("flight_number") or f.get("airline", ""), (f.get("departure_airport") or {}).get("time", ""))
+        for f in flights
+    )
+
+
+def price_level(data):
+    level = (data.get("price_insights") or {}).get("price_level", "")
+    return level if level in ("low", "typical", "high") else ""
+
+
 class SerpApiFlightProvider(HttpProvider):
     name = "serpapi_flights"
     label = "Google Flights (SerpApi)"
@@ -63,7 +76,7 @@ class SerpApiFlightProvider(HttpProvider):
     categories = (Offer.Category.TRANSPORT,)
     services = ("flight",)
     credential_settings = ("SERPAPI_API_KEY",)
-    cache_ttl = 600
+    cache_ttl = 1800  # a SerpApi também guarda por 1 h consultas idênticas sem cobrar
 
     def ping(self, timeout):
         self.require_configured()
@@ -90,7 +103,7 @@ class SerpApiFlightProvider(HttpProvider):
                 "arrival_id": {"SAO": "GRU,CGH", "RIO": "GIG,SDU"}.get(dst.city, dst.airport),
                 "outbound_date": day.isoformat(),
                 "type": 2, "adults": 1, "currency": "BRL", "gl": "br", "hl": "pt-br",
-                "sort_by": 2,
+                "sort_by": 2, "show_hidden": "true",  # sem filtro de companhia nem de escalas: todas as opções
             })
             if not isinstance(data, dict) or data.get("error"):
                 raise ProviderError("Não foi possível consultar os voos nesta fonte.")
@@ -98,10 +111,16 @@ class SerpApiFlightProvider(HttpProvider):
             parsed_link = urlparse(link)
             if parsed_link.scheme != "https" or parsed_link.hostname != "www.google.com" or len(link) > 500:
                 link = ""
+            level = price_level(data)
+            seen = set()
             for item in (data.get("best_flights") or []) + (data.get("other_flights") or []):
                 flights = item.get("flights") or []
                 if not flights:
                     continue
+                key = itinerary_key(item, flights)
+                if key in seen:
+                    continue
+                seen.add(key)
                 airlines = list(dict.fromkeys(f.get("airline", "") for f in flights if f.get("airline")))
                 stops = len(flights) - 1
                 price = item.get("price")
@@ -118,7 +137,8 @@ class SerpApiFlightProvider(HttpProvider):
                     departure_at=aware(departure.get("time"), departure.get("id")),
                     arrival_at=aware(arrival.get("time"), arrival.get("id")),
                     duration_minutes=item.get("total_duration"), booking_url=link, image_url=logos[0] if logos else "",
-                    extra={"stops": stops, "passengers": 1, "airlines": airlines,
+                    extra={"stops": stops, "passengers": 1, "airlines": airlines, "price_level": level,
+                           "flight_numbers": [f["flight_number"] for f in flights if f.get("flight_number")],
                            "departure_local": departure.get("time", ""), "arrival_local": arrival.get("time", ""),
                            "departure_airport": departure.get("id", ""), "arrival_airport": arrival.get("id", ""),
                            "photos": [{"source": "url", "url": logo} for logo in logos]},

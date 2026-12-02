@@ -1,9 +1,32 @@
 from django.db.models import Count
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+
+from apps.affiliates import services as affiliates
 
 from .models import Offer, SearchJob
 from .selectors import HIGHLIGHT_CRITERIA, SORT_OPTIONS
 from .services import photos
+
+
+class BookingLinkSerializer(serializers.Serializer):
+    """Botão de reserva de um parceiro de afiliados. Só a compra no parceiro; o TripRoteiro não vende."""
+
+    partner = serializers.CharField()
+    label = serializers.CharField(help_text="Nome do parceiro, ex.: Hoteis.com.")
+    url = serializers.CharField(help_text="Link de saída do TripRoteiro: registra o clique e redireciona ao parceiro.")
+    price_per_night = serializers.DecimalField(
+        max_digits=12, decimal_places=2, allow_null=True,
+        help_text="Diária que a fonte informou para ESTE parceiro; nulo se ela não trouxe o preço dele.",
+    )
+    matches_property = serializers.BooleanField(
+        help_text="True: o link leva à hospedagem, que o parceiro lista ('Reservar'). False: consulta no destino ('Consultar').",
+    )
+    listed_source = serializers.CharField(
+        allow_blank=True, help_text="Nome do parceiro entre os sites da oferta (para casar com `deals`); vazio se não listado.",
+    )
+    free_cancellation = serializers.BooleanField()
+    disclosure = serializers.CharField(help_text="Aviso de comissão a exibir junto ao botão.")
 
 
 class OfferSerializer(serializers.ModelSerializer):
@@ -26,6 +49,14 @@ class OfferSerializer(serializers.ModelSerializer):
     arrival_local = serializers.SerializerMethodField()
     departure_airport = serializers.SerializerMethodField()
     arrival_airport = serializers.SerializerMethodField()
+    stops = serializers.SerializerMethodField(help_text="Voos: número de escalas (0 = direto); nulo se desconhecido.")
+    airlines = serializers.SerializerMethodField(help_text="Voos: companhias do itinerário.")
+    flight_numbers = serializers.SerializerMethodField(help_text="Voos: números dos voos, quando informados pela fonte.")
+    amenities = serializers.SerializerMethodField(help_text="Hospedagens: comodidades informadas pela fonte.")
+    deals = serializers.SerializerMethodField(help_text="Hospedagens: diária de cada site de reservas, da mais barata à mais cara.")
+    stay_total = serializers.SerializerMethodField(help_text="Hospedagens: menor total da estadia, quando informado.")
+    booking_links = serializers.SerializerMethodField(help_text="Hospedagens: botões de reserva de parceiros de afiliados.")
+    price_level = serializers.SerializerMethodField(help_text="Voos: avaliação do preço pelo Google Flights (low, typical, high), se informada.")
 
     class Meta:
         model = Offer
@@ -60,6 +91,34 @@ class OfferSerializer(serializers.ModelSerializer):
 
     def get_arrival_local(self, offer) -> str:
         return offer.extra.get("arrival_local", "")
+
+    def get_stops(self, offer) -> int | None:
+        return offer.extra.get("stops")
+
+    def get_airlines(self, offer) -> list[str]:
+        return offer.extra.get("airlines", [])
+
+    def get_flight_numbers(self, offer) -> list[str]:
+        return offer.extra.get("flight_numbers", [])
+
+    def get_amenities(self, offer) -> list[str]:
+        return offer.extra.get("amenities", [])
+
+    def get_deals(self, offer) -> list[dict]:
+        return offer.extra.get("deals", [])
+
+    def get_stay_total(self, offer) -> str:
+        return offer.extra.get("stay_total", "")
+
+    @extend_schema_field(BookingLinkSerializer(many=True))
+    def get_booking_links(self, offer):
+        if offer.category != Offer.Category.ACCOMMODATION:
+            return []
+        request = self.context.get("request")
+        return BookingLinkSerializer(affiliates.booking_links(offer, getattr(request, "user", None), request), many=True).data
+
+    def get_price_level(self, offer) -> str:
+        return offer.extra.get("price_level", "")
 
     def get_departure_airport(self, offer) -> str:
         return offer.extra.get("departure_airport", "")
@@ -118,6 +177,9 @@ class OfferFilterSerializer(serializers.Serializer):
     direction = serializers.ChoiceField(choices=Offer.Direction.choices, required=False)
     max_price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
     min_rating = serializers.DecimalField(max_digits=3, decimal_places=2, min_value=0, max_value=5, required=False)
+    max_stops = serializers.IntegerField(min_value=0, max_value=5, required=False, help_text="Voos: máximo de escalas (0 = só diretos).")
+    airline = serializers.CharField(max_length=60, required=False, help_text="Voos: parte do nome da companhia.")
+    max_duration = serializers.IntegerField(min_value=1, required=False, help_text="Transporte: duração máxima em minutos.")
 
 
 class RouteRequestSerializer(serializers.Serializer):

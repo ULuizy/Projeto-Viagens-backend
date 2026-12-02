@@ -130,6 +130,7 @@ class BaseProvider:
     cache_ttl = None  # segundos de cache do resultado; None = padrão (SEARCH_CACHE_TTL); 0 = sem cache
     max_attempts = None  # tentativas por pesquisa; None = padrão (SEARCH_PROVIDER_MAX_ATTEMPTS)
     retention_days = None  # por quantos dias os termos do fornecedor permitem manter os dados
+    replaced_by = ()  # nomes de provedores que, estando ativos, dispensam este (evita resultados duplicados)
     affiliate = False  # links de reserva geram comissão (exibidos como link de parceiro)
 
     def is_configured(self) -> bool:

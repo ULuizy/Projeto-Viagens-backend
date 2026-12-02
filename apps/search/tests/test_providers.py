@@ -137,7 +137,7 @@ class RegistryTests(APITestBase):
 
 @override_settings(
     SEARCH_PROVIDERS=["osm_restaurants", "osm_attractions", "osm_accommodations"], OSM_CONTACT="contato@example.com",
-    PROVIDER_DAILY_LIMITS={},
+    PROVIDER_DAILY_LIMITS={}, GEOCODING_PROVIDER="nominatim",
 )
 class OsmTests(ProviderTestBase):
     ROUTES = {
@@ -294,6 +294,70 @@ class GooglePlacesTests(ProviderTestBase):
         self.assertEqual((offer.tags, offer.price), (["culture"], None))
 
 
+@override_settings(
+    SEARCH_PROVIDERS=["serpapi_hotels", "google_places_accommodations", "nominatim_accommodations", "demo_accommodations"],
+    SERPAPI_API_KEY="test-key", GOOGLE_MAPS_API_KEY=SECRET, OSM_CONTACT="a@b.test", PROVIDER_DAILY_LIMITS={},
+)
+class SerpApiHotelTests(ProviderTestBase):
+    PAYLOAD = {"properties": [
+        {"type": "hotel", "name": "Hotel Mar", "property_token": "tok1", "link": "https://hotelmar.example/",
+         "gps_coordinates": {"latitude": -12.97, "longitude": -38.51}, "overall_rating": 4.5, "reviews": 320,
+         "extracted_hotel_class": 4, "amenities": ["Wi-Fi", "Piscina"],
+         "rate_per_night": {"extracted_lowest": 300}, "total_rate": {"extracted_lowest": 900},
+         "images": [{"thumbnail": "https://lh3.googleusercontent.com/t1", "original_image": "https://lh3.googleusercontent.com/o1"},
+                    {"thumbnail": "http://inseguro.example/x.jpg"}],
+         "prices": [{"source": "Booking.com", "rate_per_night": {"extracted_lowest": 310}},
+                    {"source": "Expedia.com", "rate_per_night": {"extracted_lowest": 300}, "free_cancellation": True},
+                    {"source": "Sem preço"}]},
+        {"type": "hotel", "name": "Hostel Barra", "rate_per_night": {"extracted_lowest": 90}},
+        {"type": "hotel", "name": "Hotel Sem Preço", "overall_rating": 4.0},
+        {"type": "hotel", "name": "Hotel Mar"},  # duplicado: ignorado
+        {"type": "hotel"},  # sem nome: ignorado
+    ], "ads": [{"name": "Anúncio pago", "extracted_price": 1}]}
+
+    def run_hotels(self, calls=None, payload=None):
+        with mock.patch(HTTP, side_effect=router({"search.json": FakeResponse(payload=payload or self.PAYLOAD)}, calls)):
+            return self.run_search(self.trip, ["accommodation"])
+
+    def test_search_uses_trip_dates_and_guests_and_keeps_stay_prices_and_source_deals(self):
+        calls = []
+        job = self.run_hotels(calls)
+        params = calls[0][2]["params"]
+        self.assertEqual((params["engine"], params["check_in_date"], params["check_out_date"], params["adults"], params["currency"]),
+                         ("google_hotels", "2027-01-10", "2027-01-13", 2, "BRL"))
+        self.assertEqual(len(calls), 1)  # só o Google Hotels: Google Places e Nominatim saem de cena
+        offers = {o.title: o for o in job.offers.filter(category="accommodation")}
+        self.assertEqual(sorted(offers), ["Hostel Barra", "Hotel Mar", "Hotel Sem Preço"])
+        mar = offers["Hotel Mar"]
+        self.assertEqual((mar.data_kind, mar.price, mar.price_unit, mar.kind, mar.rating, mar.rating_count),
+                         ("real", Decimal("300"), "per_night", "hotel", Decimal("4.5"), 320))
+        self.assertEqual((mar.latitude, mar.longitude), (Decimal("-12.970000"), Decimal("-38.510000")))
+        self.assertEqual([d["source"] for d in mar.extra["deals"]], ["Expedia.com", "Booking.com"])
+        self.assertEqual((mar.extra["stay_total"], mar.extra["amenities"]), ("900", ["Wi-Fi", "Piscina"]))
+        self.assertEqual([p["url"] for p in mar.extra["photos"]], ["https://lh3.googleusercontent.com/o1"])
+        self.assertEqual(offers["Hostel Barra"].kind, "hostel")
+        self.assertIsNone(offers["Hotel Sem Preço"].price)  # preço desconhecido nunca vira zero
+        self.assertFalse(job.offers.filter(provider="demo_accommodations").exists())
+
+    def test_api_exposes_deals_amenities_and_highlights_cheapest(self):
+        job = self.run_hotels()
+        self.login(self.user)
+        data = self.client.get(reverse("search-offers", args=[job.pk]), {"category": "accommodation"}).json()
+        mar = next(o for o in data["results"] if o["title"] == "Hotel Mar")
+        hostel = next(o for o in data["results"] if o["title"] == "Hostel Barra")
+        self.assertEqual((mar["stay_total"], mar["amenities"]), ("900", ["Wi-Fi", "Piscina"]))
+        self.assertIn("cheapest", hostel["highlights"])
+        self.assertIn("best_value", mar["highlights"])  # única com nota >= 4,0 e preço
+
+    def test_error_response_fails_without_fake_results(self):
+        job = self.run_hotels(payload={"error": "Google Hotels hasn't returned any results"})
+        self.assertEqual(job.status, "failed")
+
+    @override_settings(SERPAPI_API_KEY="", SEARCH_PROVIDERS=["serpapi_hotels", "google_places_accommodations"])
+    def test_without_serpapi_key_google_places_still_serves_accommodations(self):
+        self.assertEqual([p.name for p in get_providers()], ["google_places_accommodations"])
+
+
 @override_settings(SEARCH_PROVIDERS=["serpapi_flights", "demo_flights"], SERPAPI_API_KEY="test-key", PROVIDER_DAILY_LIMITS={})
 class SerpApiTests(ProviderTestBase):
     @staticmethod
@@ -322,6 +386,43 @@ class SerpApiTests(ProviderTestBase):
         self.assertEqual((params["adults"], params["departure_id"], params["type"]), (1, "GRU,CGH", 2))
         self.assertNotIn("include_airlines", params)
         self.assertEqual(len(calls), 2)  # ida e volta
+
+    def test_duplicates_are_removed_and_flight_details_are_kept(self):
+        gol = self.offer("GOL", 640)
+        gol["flights"][0]["flight_number"] = "G3 1234"
+        payload = {"best_flights": [gol], "other_flights": [gol, self.offer("Azul", 700)],
+                   "price_insights": {"price_level": "low"}}
+        with mock.patch(HTTP, return_value=FakeResponse(payload=payload)):
+            job = self.run_search(self.trip, ["transport"])
+        offers = list(job.offers.filter(direction="outbound").order_by("price"))
+        self.assertEqual(len(offers), 2)
+        self.assertEqual((offers[0].extra["flight_numbers"], offers[0].extra["price_level"]), (["G3 1234"], "low"))
+
+    def test_compare_filters_sort_and_highlight_flights(self):
+        # direto R$ 700/150min x 1 escala R$ 600/400min x direto caro e rápido R$ 900/100min
+        payload = {"best_flights": [self.offer("GOL", 700), self.offer("LATAM", 600, 1)],
+                   "other_flights": [self.offer("Azul", 900)]}
+        payload["best_flights"][1]["total_duration"] = 400
+        payload["other_flights"][0]["total_duration"] = 100
+        with mock.patch(HTTP, return_value=FakeResponse(payload=payload)):
+            job = self.run_search(self.trip, ["transport"])
+        self.login(self.user)
+        url = reverse("search-offers", args=[job.pk])
+        base = {"category": "transport", "direction": "outbound"}
+        data = self.client.get(url, {**base, "sort": "price"}).json()["results"]
+        marks = {o["airlines"][0]: o["highlights"] for o in data}
+        self.assertIn("cheapest", marks["LATAM"])
+        self.assertIn("fastest", marks["Azul"])
+        self.assertIn("best_value", marks["GOL"])  # 700 + 75 = 775 < 600+200+60 = 860 < 900+50 = 950
+        direct = self.client.get(url, {**base, "max_stops": 0}).json()["results"]
+        self.assertEqual(sorted(o["airlines"][0] for o in direct), ["Azul", "GOL"])
+        self.assertEqual([o["stops"] for o in direct], [0, 0])
+        quick = self.client.get(url, {**base, "max_duration": 200}).json()["results"]
+        self.assertEqual(len(quick), 2)
+        named = self.client.get(url, {**base, "airline": "latam"}).json()["results"]
+        self.assertEqual([o["airlines"] for o in named], [["LATAM"]])
+        by_stops = self.client.get(url, {**base, "sort": "stops"}).json()["results"]
+        self.assertEqual(by_stops[-1]["stops"], 1)
 
     def test_error_response_fails_instead_of_fake_empty_results(self):
         with mock.patch(HTTP, return_value=FakeResponse(payload={"error": "erro"})):
@@ -447,7 +548,8 @@ class PurgeCommandTests(ProviderTestBase):
         old = timezone.now() - timedelta(days=31)
         base = dict(trip=self.trip, category="restaurant", kind="restaurant", data_kind="real", provider="google_places_restaurants",
                     provider_label="Google", retrieved_at=old, latitude=Decimal("-12.9"), longitude=Decimal("-38.5"),
-                    extra={"photo_ref": "places/x/photos/y", "image_credit": "Ana"})
+                    extra={"photo_ref": "places/x/photos/y", "image_credit": "Ana",
+                           "photos": [{"source": "google_places", "ref": "places/x/photos/y"}]})
         Offer.objects.create(title="Removível", **base)
         kept = Offer.objects.create(title="Favorito", **base)
         Favorite.objects.create(user=self.user, offer=kept)
@@ -901,3 +1003,50 @@ class GoogleWithoutPhotosTests(ProviderTestBase):
         offer.extra["photos"] = offer.extra["photos"][1:]
         offer.image_url = "https://upload.wikimedia.org/extra.jpg"
         self.assertEqual(photo_entries(offer), [])
+
+
+@override_settings(SEARCH_PROVIDERS=["serpapi_flights", "google_places_restaurants"], SERPAPI_API_KEY="k-secreta", GOOGLE_MAPS_API_KEY="g",
+                   ROUTING_PROVIDERS=[], PROVIDER_DAILY_LIMITS={"serpapi": 50})
+class RealQuotaAdminTests(APITestBase):
+    ACCOUNT = {"plan_name": "Free Plan", "searches_per_month": 250, "total_searches_left": 237, "this_month_usage": 13,
+               "plan_renewal_date": "2027-01-01", "account_rate_limit_per_hour": 250, "account_email": "dono@example.com"}
+
+    def setUp(self):
+        super().setUp()
+        from apps.accounts.models import User
+
+        self.client.force_login(User.objects.create_superuser("chefe", "chefe@example.com", "S3nha-forte!"))
+
+    def page(self, account=None, calls=None):
+        routes = {"account.json": FakeResponse(payload=self.ACCOUNT if account is None else account)}
+        with mock.patch(HTTP, side_effect=router(routes, calls)):
+            return self.client.get(reverse("admin:search_providerstatus_changelist"))
+
+    def test_shows_real_serpapi_quota_without_leaking_account_data(self):
+        calls = []
+        page = self.page(calls=calls)
+        html = page.content.decode()
+        self.assertIn("237 de 250 restantes", html)
+        self.assertIn("13 usadas no mês", html)
+        self.assertNotIn("dono@example.com", html)
+        self.assertNotIn("k-secreta", html)
+        self.assertEqual(calls[0][2]["params"]["api_key"], "k-secreta")  # a chave só viaja na chamada
+        self.assertIn("Cloud Console", html)  # Google não informa cota por API: mostra onde consultar
+
+    def test_quota_is_cached_and_not_counted_as_a_search(self):
+        calls = []
+        self.page(calls=calls)
+        self.page(calls=calls)
+        self.assertEqual(len(calls), 1)  # cache de 5 minutos
+        self.assertEqual(http.calls_today("serpapi"), 0)  # a consulta à conta não gasta o limite local de buscas
+
+    def test_exhausted_monthly_quota_changes_state(self):
+        page = self.page(account={**self.ACCOUNT, "total_searches_left": 0})
+        serp = next(a for a in page.context["apis"] if a.api == "serpapi")
+        self.assertEqual(serp.state[0], "Cota mensal esgotada")
+
+    def test_account_failure_degrades_gracefully(self):
+        with mock.patch(HTTP, return_value=FakeResponse(status=500)), override_settings(SEARCH_PROVIDER_MAX_ATTEMPTS=1):
+            page = self.client.get(reverse("admin:search_providerstatus_changelist"))
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Cota real indisponível", page.content.decode())

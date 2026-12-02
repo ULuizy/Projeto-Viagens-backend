@@ -129,3 +129,25 @@ class ItineraryDetailSerializer(ItinerarySerializer):
 
     def get_alerts(self, obj) -> AlertSerializer(many=True):
         return self.context["alerts"]
+
+
+class AiRequestSerializer(serializers.Serializer):
+    message = serializers.CharField(
+        max_length=500, required=False, allow_blank=True, default="",
+        help_text="Pedido opcional do viajante (ex.: \"quero um roteiro mais tranquilo\").",
+    )
+
+
+class AiSuggestionSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=["reorder", "timing", "budget", "add_idea", "tip"])
+    day = serializers.IntegerField(allow_null=True, help_text="Número do dia a que se refere, se houver.")
+    item_id = serializers.IntegerField(allow_null=True, help_text="Item do roteiro a que se refere, se houver.")
+    title = serializers.CharField()
+    reason = serializers.CharField()
+
+
+class AiResponseSerializer(serializers.Serializer):
+    summary = serializers.CharField()
+    suggestions = AiSuggestionSerializer(many=True)
+    questions = serializers.ListField(child=serializers.CharField())
+    disclaimer = serializers.CharField()
