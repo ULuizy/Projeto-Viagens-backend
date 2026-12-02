@@ -94,7 +94,8 @@ def _run_provider(job, provider, query, categories):
         return
 
     replace_provider_offers(job.trip, job, provider, categories, offers)
-    _record(job, provider, categories, "ok", count=len(offers), cached=cached)
+    next_page = getattr(items, "next_page_token", "")
+    _record(job, provider, categories, "ok", count=len(offers), cached=cached, next_page=next_page)
 
 
 def _call_with_retries(provider, query, categories):
@@ -110,7 +111,7 @@ def _call_with_retries(provider, query, categories):
     return []
 
 
-def _record(job, provider, categories, status, count=0, cached=False, message=""):
+def _record(job, provider, categories, status, count=0, cached=False, message="", next_page=""):
     job.provider_results.append(
         {
             "provider": provider.name,
@@ -120,6 +121,9 @@ def _record(job, provider, categories, status, count=0, cached=False, message=""
             "count": count,
             "cached": cached,
             "message": message,
+            # Paginação (só no servidor; a API expõe apenas `has_more_accommodations`).
+            "next_page": next_page,
+            "pages": 1,
         }
     )
     job.offers_count = sum(r["count"] for r in job.provider_results)

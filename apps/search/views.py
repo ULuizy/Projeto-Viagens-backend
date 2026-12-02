@@ -2,12 +2,15 @@ from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
+from rest_framework.exceptions import APIException, NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.trips.models import Trip
+
+from apps.affiliates import services as affiliates
 
 from .models import Offer, SearchJob
 from .providers.base import ProviderError
@@ -16,12 +19,13 @@ from .serializers import (
     OfferFilterSerializer,
     OfferListSerializer,
     OfferSerializer,
+    PriceComparisonSerializer,
     SearchJobSerializer,
     RouteRequestSerializer,
     RouteSerializer,
     SearchRequestSerializer,
 )
-from .services import photos, routing
+from .services import hotels, photos, routing
 from .services.search_jobs import start_search
 
 
@@ -84,6 +88,63 @@ class SearchOffersView(APIView):
         return Response(
             {"highlight_criteria": HIGHLIGHT_CRITERIA, "results": OfferSerializer(offers, many=True, context={"request": request}).data}
         )
+
+
+class SourceFailed(APIException):
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_code = "source_failed"
+
+
+class AlreadyLoading(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "already_loading"
+    default_detail = "Os próximos resultados já estão sendo carregados."
+
+
+@extend_schema(tags=["search"])
+class SearchMoreView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "search"
+
+    @extend_schema(
+        summary="Carregar mais hospedagens", request=None, responses=SearchJobSerializer,
+        description="Busca a próxima página na fonte (uma consulta) e acrescenta as ofertas à pesquisa.",
+    )
+    def post(self, request, pk):
+        job = _user_job(request, pk)
+        try:
+            job = hotels.load_more(job)
+        except hotels.HotelsUnavailable:
+            raise NotFound("Não há mais resultados nesta pesquisa.") from None
+        except hotels.LoadInProgress:
+            raise AlreadyLoading from None
+        except ProviderError as exc:
+            raise SourceFailed(str(exc)) from None
+        return Response(SearchJobSerializer(job).data)
+
+
+@extend_schema(tags=["search"])
+class OfferDealsView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "deals"
+
+    @extend_schema(
+        summary="Comparar preços de uma hospedagem entre sites", request=None, responses=PriceComparisonSerializer,
+        description="Consulta os detalhes da propriedade na fonte (uma consulta, com cache). Não altera a oferta.",
+    )
+    def post(self, request, pk):
+        offer = get_object_or_404(Offer.objects.select_related("trip"), pk=pk, trip__user=request.user)
+        try:
+            retrieved_at, deals = hotels.compare_prices(offer)
+        except hotels.HotelsUnavailable:
+            raise NotFound("Esta oferta não tem comparação de preços.") from None
+        except ProviderError as exc:
+            raise SourceFailed(str(exc)) from None
+        offer.extra = {**offer.extra, "deals": deals}  # só em memória: casa a linha do parceiro com os sites listados
+        return Response(PriceComparisonSerializer({
+            "retrieved_at": retrieved_at, "deals": deals,
+            "booking_links": affiliates.booking_links(offer, request.user, request),
+        }).data)
 
 
 @extend_schema(tags=["search"], exclude=True)

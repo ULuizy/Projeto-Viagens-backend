@@ -3,12 +3,12 @@ Contrato dos parceiros de afiliados.
 
 Um parceiro transforma uma oferta (e os dados da viagem) em um link de reserva rastreável. Para adicionar outro
 (Booking.com, ClickBus, Viator, Hoteis.com...):
-1. Crie `partners/<parceiro>.py`. Se o programa só entrega links gerados no painel, estenda `TemplateLinkPartner`
-   (`template.py`) e informe a setting do modelo; se documentar um formato de URL, estenda `AffiliatePartner` e
+1. Crie `partners/<parceiro>.py`. Se o programa só entrega links gerados no painel, estenda `RegisteredLinkPartner`
+   (`registered.py`); se documentar e autorizar um formato de URL, estenda `AffiliatePartner` e
    implemente `build`, usando somente o formato documentado. Nunca invente parâmetros de rastreamento.
 2. Registre a classe em `partners/__init__.py` (REGISTRY).
-3. Habilite pelo `.env`: AFFILIATE_PARTNERS=hoteis_com,<parceiro>. Identificadores e modelos de link ficam em
-   variáveis de ambiente (config/settings/base.py) e nunca no código.
+3. Habilite pelo `.env`: AFFILIATE_PARTNERS=hoteis_com,<parceiro>. Identificadores de rastreamento ficam no admin
+   ou em variáveis de ambiente (config/settings/base.py), nunca no código.
 """
 
 from dataclasses import dataclass

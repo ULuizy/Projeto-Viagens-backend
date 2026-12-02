@@ -106,6 +106,8 @@ O frontend gera os tipos TypeScript a partir desse schema, então mudanças no c
 | GET/POST | `/api/v1/favorites/` | Favoritos do usuário / favoritar oferta (`{"offer": id}`, idempotente) |
 | GET | `/api/v1/favorites/ids/` | IDs das ofertas favoritadas (corações na interface) |
 | DELETE | `/api/v1/favorites/{offer_id}/` | Desfavoritar |
+| POST | `/api/v1/search/{id}/more/` | Carregar mais hospedagens (`has_more_accommodations`); 409 se já estiver carregando |
+| POST | `/api/v1/offers/{id}/deals/` | Comparar preços e links por site de uma hospedagem; 502 se a fonte falhar |
 | GET | `/api/v1/routes/` | Distância e tempo entre dois pontos (`mode=drive\|walk`; `estimated` = estimativa) |
 | GET | `/api/v1/offers/{id}/photo/?t=…` | Redireciona à foto do fornecedor (link assinado, público e limitado) |
 | GET | `/api/v1/notifications/` | Notificações recentes e contagem de não lidas (ex.: pesquisa concluída) |
@@ -229,7 +231,7 @@ remover um fornecedor não altera views, serviços nem o frontend: todos devolve
 | Restaurantes / atrações / hospedagem | OpenStreetMap: Overpass (`osm_*`) | **Integrado, desligado por padrão** (o Overpass público recusa uso automatizado; veja *Overpass próprio*) | `OSM_CONTACT`, `OVERPASS_URL` |
 | Passagens aéreas | SerpApi (`serpapi_flights`): resultados do Google Flights | **Integrado** para comparação de voos disponíveis; compra externa quando houver link | `SERPAPI_API_KEY` |
 | Hospedagem | SerpApi (`serpapi_hotels`): Google Hotels, com diária por site de reservas | **Integrado**; substitui o Google Places de hospedagens (sem preço) quando ativo | `SERPAPI_API_KEY` |
-| Hospedagem (afiliados) | Hoteis.com, Expedia Group Travel Creator Program (`apps/affiliates`) | **Integrado** ("Reservar/Consultar na Hoteis.com"); precisa do seu modelo de link ou de links cadastrados | `AFFILIATE_PARTNERS`, `HOTEIS_COM_LINK_TEMPLATE` |
+| Hospedagem (afiliados) | Hoteis.com, Expedia Group Travel Creator Program (`apps/affiliates`) | **Integrado** ("Consultar na Hoteis.com"); precisa de links oficiais cadastrados no admin | `AFFILIATE_PARTNERS` |
 | Hospedagem | Booking.com Demand API (`booking_accommodations`) | Estrutura pronta, **pendente de contrato** | `BOOKING_API_KEY`, `BOOKING_AFFILIATE_ID` |
 | Ônibus | Busbud (`busbud_buses`) | Estrutura pronta, **pendente de acesso de parceiro** | `BUSBUD_TOKEN` |
 | Ônibus | ClickBus (`clickbus_buses`) | Estrutura pronta, **pendente de acesso comercial** | `CLICKBUS_API_KEY` |
@@ -465,53 +467,110 @@ A SerpApi não emite passagens. Quando disponível, o link abre a pesquisa geral
 
 O provedor `serpapi_hotels` faz **uma** chamada por pesquisa ao Google Hotels (primeira página, cerca de 20 propriedades)
 com o destino, o check-in/check-out e o número de hóspedes da viagem. Cada oferta traz a menor diária e o menor total da
-estadia (por quarto, não por pessoa), avaliação, fotos, comodidades e a diária de cada site de reservas (`deals`, do mais
-barato ao mais caro). Ofertas sem preço ficam com preço desconhecido (`null`), nunca zero. Anúncios patrocinados são
-ignorados. A resposta de busca não traz o link de cada site: eles só vêm na consulta de detalhes, que custa outra chamada,
-então os botões de reserva são montados pelo módulo de afiliados. Quando o Google Hotels está ativo, o Google Places deixa
-de listar hospedagens (`replaced_by`), para não duplicar. Se você definiu `SEARCH_PROVIDERS` no `.env`, inclua
+estadia (por quarto, não por pessoa), avaliação, fotos e comodidades. Ofertas sem preço ficam com preço desconhecido
+(`null`), nunca zero. Anúncios patrocinados são ignorados. Quando o Google Hotels está ativo, o Google Places deixa de
+listar hospedagens (`replaced_by`), para não duplicar. Se você definiu `SEARCH_PROVIDERS` no `.env`, inclua
 `serpapi_hotels`. Os destaques "mais econômica" e "melhor custo-benefício" seguem os critérios da API.
+
+### Consultas sob demanda
+
+| Ação do usuário | Endpoint | Custo |
+|---|---|---|
+| **Comparar preços nos sites** (detalhes do hotel) | `POST /api/v1/offers/{id}/deals/` | 1 chamada (`hotel_details`), cache de 30 min; limite de 30/hora por usuário |
+| **Carregar mais hotéis e pousadas** | `POST /api/v1/search/{id}/more/` | 1 chamada por página, até `SEARCH_HOTEL_MAX_PAGES` (padrão 5) por pesquisa; limite `search` |
+
+A comparação devolve cada site com diária e link ("Ver no site"). Os links são redirecionamentos do Google, **sem comissão**
+para o TripRoteiro (parte deles é link de anúncio, usado quando o site não vem na lista comum); a linha do parceiro mantém o
+botão de afiliado. Nada é gravado na oferta. "Carregar mais" acrescenta só hospedagens ainda não listadas, então uma página
+pode trazer menos de 20 novas.
+
+### Teste real (2 de dezembro de 2026; 12 a 15/01/2027, 2 adultos)
+
+| Destino | Hospedagens na 1ª página | Com "pousada" no nome ou tipo | Com preço por site já na busca |
+|---|---|---|---|
+| Salvador (BA) | 18 | 1 | 0 |
+| Porto Seguro (BA) | 20 | 9 | 2 |
+| Gramado (RS) | 20 | 3 | 3 |
+| Paraty (RJ) | 18 | 12 | 0 |
+
+Todas vieram com diária. A consulta de detalhes de um hotel de Salvador trouxe mais de 10 sites com preço e link, e a 2ª
+página trouxe 20 propriedades, 15 delas novas. É uma amostra pequena. **Limitação:** o Google classifica as hospedagens só
+como hotel ou aluguel de temporada, então a pousada é reconhecida pelo nome; as que não têm "pousada" no nome aparecem como
+hotel.
+
+### Tipo de hospedagem
+
+Na aba **Hospedagem** dos resultados, o usuário alterna entre Todos, Hotel, Pousada, Hostel e Apartamento / casa
+(`GET /search/{id}/offers/?category=accommodation&kind=…`), sem nova consulta à fonte. O filtro vale sobre o que já veio:
+com a preferência "Tanto faz", a busca pede "hotéis e pousadas", e no teste real vieram só 3 hostels em 96 resultados de 5
+páginas. Se a viagem tem um tipo preferido, a pesquisa traz apenas ele.
+
+### Termos da SerpApi
+
+Na leitura parcial dos [Termos](https://serpapi.com/legal) e da [documentação](https://serpapi.com/google-hotels-property-details)
+não apareceu proibição específica de exibir resultados e links, mas a seção 2 restringe revender ou explorar o próprio
+serviço sem permissão, e a SerpApi não garante a exatidão dos dados. **Antes de publicar**, faça a revisão completa (também
+quanto aos termos do Google para os links) ou peça confirmação por escrito à SerpApi.
 
 ## Afiliados (Hoteis.com e outros parceiros)
 
-O módulo `apps/affiliates` monta os links de reserva dos parceiros, registra os cliques e informa a comissão. Nada é
+O módulo `apps/affiliates` entrega os links de reserva dos parceiros, registra os cliques e informa a comissão. Nada é
 vendido nem reservado no TripRoteiro: a compra termina no site do parceiro. A parceira principal é a **Hoteis.com**
 (Expedia Group), pelo Travel Creator Program (o Expedia.com.br foi descartado porque o Criador de Links rejeita o domínio).
 
-**Restrições dos Termos do programa (Expedia Group Creator & Affiliate Program).** Conclusões da leitura dos Termos pelo responsável
-pelo projeto (confira o texto oficial): a seção 3.2 permite links de afiliado em sites e aplicativos próprios, respeitadas as
-condições; a 11.3 permite comparar informações de terceiros compiladas sobre bases equivalentes; as **16.2 e 16.2.1 restringem a
-modificação de links gerados pelas ferramentas oficiais sem autorização**; e o Schedule 5 exige divulgação clara da relação comercial.
-Em consequência:
+### O que o programa permite (resposta do suporte)
 
-1. **Links oficiais, sem nenhuma alteração.** Os links gerados no Creator Toolbox são cadastrados no admin (*Links de afiliado*): um por
-   destino (ex.: Porto Seguro) e um **geral** (destino em branco), usado como alternativa para os destinos sem link próprio. Eles são
-   entregues exatamente como foram gerados: `landingPage`, `camref`, `creativeref` e `adref` nunca são modificados. Datas, hóspedes e
-   hospedagem não seguem (o botão diz "Consultar"). O cadastro vale em até 1 minuto (cache). Sem link para o destino e sem link geral,
-   o botão não aparece.
-2. **Geração dinâmica desativada (trava `AFFILIATE_DYNAMIC_LINKS=False`).** O código para preencher um link-modelo com destino, datas e
-   hóspedes (`HOTEIS_COM_LINK_TEMPLATE` e `HOTEIS_COM_LANDING_TEMPLATE`, marcadores `{destination}`, `{city}`, `{check_in}`,
-   `{check_out}`, `{guests}`, `{hotel_name}`, `{nights}`; `{landing}` codificado duas vezes) continua no projeto, mas **fica
-   ignorado enquanto a trava estiver desligada**. Só ligue com **autorização por escrito** do Expedia Group (foi solicitado
-   esclarecimento ao suporte sobre geração automatizada de deep links). Não use `regionId`/`latLong` de um destino em outro.
-3. **Preços:** `AFFILIATE_SHOW_PRICES=False` até validar a comparação de preços e as condições comerciais. Os preços dos outros sites
-   aparecem na tabela só como informação, com o nome de cada site, e nunca ao lado do botão da parceira.
-4. **Divulgação:** o aviso de comissão aparece junto aos botões de reserva (card e detalhes) e vem da API (`booking_links[].disclosure`);
-   os links levam `rel="sponsored"`.
+Resumo da resposta do Suporte do Programa de Criadores de Viagem do Expedia Group, recebida pelo responsável pelo projeto
+(guarde o e-mail original; os Termos do programa prevalecem e podem mudar):
 
-Ligue com `AFFILIATE_PARTNERS=hoteis_com`; para desligar, remova da lista.
+| Assunto | Resposta | Como o projeto atende |
+|---|---|---|
+| API, SDK e geração automática de links diretos | Não incluídos no programa; usar o Conjunto de Ferramentas do Criador | Nenhuma chamada ao Expedia Group; os links são cadastrados à mão no admin |
+| Modificar parâmetros (`landingPage`, `camref` etc.) | Sem suporte nem autorização por escrito; usar o link exatamente como gerado | A geração por modelo foi **removida do código**; o link é entregue sem alteração (há teste byte a byte) |
+| Comparação de preços | Permitida se justa e equivalente, sem uso indevido de tarifas não obtidas do Expedia Group | Preços informativos, por site, vindos do Google Hotels; nenhum preço no botão nem na linha da parceira quando há link |
+| Apps Android e iOS | Permitidos, com o rastreamento padrão e experiência fluida | O botão aponta para o link de saída, em nova janela (**falta testar em aparelho**) |
+| Divulgação da afiliação | Obrigatória, clara, visível e conforme a lei local; sem texto oficial para o Brasil | Aviso junto aos botões no card e nos detalhes; links com `rel="sponsored"` |
+| `creativeref` e `adref` | Em geral ligados a campanhas ou peças criativas na Partnerize | Mantidos como vierem no link |
 
-**"Reservar" x "Consultar".** Com os links cadastrados, o botão é sempre **"Consultar na Hoteis.com"**. O "Reservar" só existe com a geração
-dinâmica ligada: quando o link identifica a hospedagem (o modelo tem `{hotel_name}`) **e** o Google Hotels listou a Hoteis.com entre os sites daquela hospedagem. Nos demais casos (link por destino
-ou hospedagem não listada) diz **"Consultar na Hoteis.com"**: abre a busca do destino, sem garantia de que o hotel esteja
-lá. A identificação é pelo nome, porque a fonte não informa o código do hotel na Hoteis.com.
+As seções dos Termos já consideradas: 3.2 (links em sites e apps próprios), 11.3 (comparação sobre bases equivalentes), 16.2 e
+16.2.1 (modificação de links) e Schedule 5 (divulgação).
 
-- **Preços:** `AFFILIATE_SHOW_PRICES=False` (padrão) não exibe preço no botão nem na linha da Hoteis.com. Com `True`, mostra-se
-  só a diária que o Google Hotels informou **para a Hoteis.com**, e só quando o botão for "Reservar" (geração dinâmica ligada).
+### Como cadastrar os links
+
+1. No Conjunto de Ferramentas do Criador (painel do programa), gere um link **geral** e um link para cada destino principal.
+2. Em `/admin/` → **Links de afiliado**, cadastre: parceiro `hoteis_com`, destino (a cidade, como na viagem; **vazio** no link
+   geral) e a URL **colada sem nenhuma edição**. Só URLs `https` geram botão.
+3. Mantenha `AFFILIATE_PARTNERS=hoteis_com` no `.env` (para desligar, remova da lista). O cadastro vale em até 1 minuto (cache).
+4. Pesquise uma viagem, clique em **Consultar na Hoteis.com** e confira a página aberta e o registro em *Cliques de afiliado*.
+   Depois confira no painel do programa se o clique foi contabilizado (só o painel confirma o rastreamento).
+
+Em **Links de afiliado → Destinos sem link** (`/admin/affiliates/affiliatelink/sem-link/`) ficam os destinos mais pesquisados
+que ainda não têm link próprio, com pesquisas e cliques, para saber quais gerar primeiro.
+
+O link do destino tem prioridade; sem ele vale o geral; sem nenhum, o botão não aparece. O destino é comparado pelo nome da
+cidade (sem acentos e sem o que vem depois de `,`, `(` ou ` - `). O link **não acompanha as datas nem os hóspedes** da viagem:
+se foi gerado com datas fixas, a página abre com elas, e elas vencem. Prefira links sem datas, quando a ferramenta permitir,
+e revise-os periodicamente.
+
+Quem usava `HOTEIS_COM_LINK_TEMPLATE`, `HOTEIS_COM_LANDING_TEMPLATE` ou `AFFILIATE_DYNAMIC_LINKS` pode apagar essas linhas
+do `.env`: elas não são mais lidas.
+
+### Regras no código
+
+- **"Consultar":** o sistema não garante que o link leve à hospedagem nem que ela esteja listada na Hoteis.com
+  (`matches_property=false`). O contrato mantém "Reservar" para um futuro parceiro que ofereça, com autorização, link por
+  hospedagem.
+- **Preços:** os valores por site vêm do Google Hotels (SerpApi), com fonte e data; nenhum é obtido do Expedia Group.
+  `AFFILIATE_SHOW_PRICES=False` (padrão) não tem efeito sobre a Hoteis.com, que não tem link por hospedagem. Quando a linha
+  da parceira está sem preço, a tabela não marca nenhuma opção como "Mais barata". **Pendência:** sem link cadastrado, a diária
+  que o Google Hotels informa para a Hotels.com aparece como a de qualquer outro site, e o resumo do card cita o site de menor
+  preço da fonte. O suporte não validou especificamente esses usos; confirme antes de publicar.
+- **Divulgação:** nos botões da Hoteis.com, o texto vem da API (`booking_links[].disclosure`). Como não há redação oficial
+  para o Brasil, valide-o (e os Termos de Uso e a Política de Privacidade do app) com o jurídico.
 - **Cliques:** a API entrega um link de saída assinado e temporário (`/api/v1/go/<token>/`, `AFFILIATE_LINK_TTL`). Ao abrir,
-  o clique é registrado (`AffiliateClick`: parceiro, oferta, usuário opcional e domínio; sem IP nem URL) e há redirecionamento.
-  O link montado não aparece na listagem. Cliques ficam no admin; as comissões você acompanha no painel do programa.
-- **Novo parceiro** (Booking.com, ClickBus, Viator...): crie `partners/<parceiro>.py` (estenda `TemplateLinkPartner` se o
+  o clique é registrado (`AffiliateClick`: parceiro, oferta, usuário opcional e domínio; sem IP nem URL) e há um
+  redirecionamento 302 para o link oficial. As comissões você acompanha no painel do programa.
+- **Novo parceiro** (Booking.com, ClickBus, Viator...): crie `partners/<parceiro>.py` (estenda `RegisteredLinkPartner` se o
   programa só entrega links gerados no painel; roteiro em `partners/base.py`), registre em `partners/__init__.py` e habilite em
   `AFFILIATE_PARTNERS`. As regras de negócio (cliques, avisos, links assinados) não mudam.
 

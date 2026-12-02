@@ -1,11 +1,12 @@
 """
 Hospedagens do Google Hotels pela SerpApi (engine `google_hotels`).
 
-Uma chamada por pesquisa (primeira página, ~20 propriedades). Cada oferta traz a menor diária e o total da estadia
-para os hóspedes e as datas da viagem, avaliação, fotos, comodidades e o preço de cada site de reservas
-(`prices[]`) em `extra["deals"]`. Os anúncios patrocinados (`ads[]`) são ignorados. O link de reserva de cada site
-não vem nesta resposta (só na consulta de detalhes, que custa outra chamada): os botões de reserva dos parceiros
-de afiliados são montados pelo módulo `apps.affiliates`.
+Uma chamada por pesquisa (primeira página, ~20 propriedades); cada página seguinte (`next_page_token`) é outra
+chamada, feita só quando o usuário pede mais. Cada oferta traz a menor diária e o total da estadia para os hóspedes
+e as datas da viagem, avaliação, fotos e comodidades. A busca quase nunca traz o preço por site: a comparação vem da
+consulta de detalhes da propriedade (`property_token`), outra chamada, feita sob demanda, com o preço e o link de cada
+site (redirecionamentos do Google). Os anúncios (`ads[]`) são ignorados. Os botões dos parceiros de afiliados são
+montados pelo módulo `apps.affiliates`.
 """
 
 from decimal import Decimal, InvalidOperation
@@ -20,6 +21,8 @@ from ..http import HttpProvider
 
 SEARCH_URL = "https://serpapi.com/search.json"
 MAX_DEALS = 8
+MAX_COMPARED_DEALS = 20
+MAX_LINK_LENGTH = 4000  # os redirecionamentos do Google passam de 1.000 caracteres
 MAX_AMENITIES = 12
 QUERIES = {
     "any": "hotéis e pousadas",
@@ -101,6 +104,35 @@ def deals_of(prop):
     return deals[:MAX_DEALS]
 
 
+def compared_deals(data):
+    """
+    Preço e link de cada site na consulta de detalhes, do mais barato ao mais caro. `prices[]` tem prioridade;
+    `featured_prices[]` (links de anúncio do Google) só completa os sites que faltarem.
+    """
+    deals = {}
+    for entry in [*(data.get("prices") or []), *(data.get("featured_prices") or [])]:
+        if not isinstance(entry, dict):
+            continue
+        night = money((entry.get("rate_per_night") or {}).get("extracted_lowest"))
+        source = str(entry.get("source") or "").strip()[:60]
+        if night is None or not source or source.lower() in deals:
+            continue
+        deals[source.lower()] = {
+            "source": source, "rate_per_night": str(night),
+            "free_cancellation": bool(entry.get("free_cancellation")),
+            "url": https_url(entry.get("link"), MAX_LINK_LENGTH),
+        }
+    return sorted(deals.values(), key=lambda d: Decimal(d["rate_per_night"]))[:MAX_COMPARED_DEALS]
+
+
+class Page(list):
+    """Ofertas de uma página, com o token da próxima (vazio na última)."""
+
+    def __init__(self, items=(), next_page_token=""):
+        super().__init__(items)
+        self.next_page_token = next_page_token
+
+
 class SerpApiHotelProvider(HttpProvider):
     name = "serpapi_hotels"
     label = "Google Hotels (SerpApi)"
@@ -117,7 +149,9 @@ class SerpApiHotelProvider(HttpProvider):
                       timeout=timeout, attempts=1)
 
     def search(self, query, categories, timeout):
-        self.require_configured()
+        return self.search_page(query, "", timeout)
+
+    def params(self, query):
         params = {
             "engine": "google_hotels", "api_key": settings.SERPAPI_API_KEY,
             "q": f"{QUERIES.get(query.accommodation_type, QUERIES['any'])} em {query.destination}",
@@ -126,9 +160,25 @@ class SerpApiHotelProvider(HttpProvider):
         }
         if query.accommodation_type == Offer.Kind.APARTMENT:
             params["vacation_rentals"] = "true"
-        data = self.get_json("hotels", SEARCH_URL, params=params, timeout=timeout)
+        return params
+
+    def fetch(self, operation, params, timeout):
+        self.require_configured()
+        data = self.get_json(operation, SEARCH_URL, params=params, timeout=timeout)
         if not isinstance(data, dict) or data.get("error"):
             raise ProviderError("Não foi possível consultar as hospedagens nesta fonte.")
+        return data
+
+    def compare_prices(self, query, property_token, timeout):
+        """Preço e link de cada site para uma propriedade (uma chamada)."""
+        data = self.fetch("hotel_details", {**self.params(query), "property_token": property_token}, timeout)
+        return compared_deals(data)
+
+    def search_page(self, query, page_token, timeout):
+        params = self.params(query)
+        if page_token:
+            params["next_page_token"] = page_token
+        data = self.fetch("hotels", params, timeout)
         retrieved = timezone.localtime().strftime("%d/%m/%Y")
         results, seen = [], set()
         for prop in data.get("properties") or []:
@@ -139,7 +189,8 @@ class SerpApiHotelProvider(HttpProvider):
                 continue
             seen.add(offer.title.lower())
             results.append(offer)
-        return results
+        token = (data.get("serpapi_pagination") or {}).get("next_page_token")
+        return Page(results, str(token or ""))
 
     def to_offer(self, prop, query, retrieved):
         name = str(prop.get("name") or "").strip()

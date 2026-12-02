@@ -587,6 +587,29 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/offers/{id}/deals/:
+    post:
+      operationId: offers_deals_create
+      description: Consulta os detalhes da propriedade na fonte (uma consulta, com
+        cache). Não altera a oferta.
+      summary: Comparar preços de uma hospedagem entre sites
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceComparison'
+          description: ''
   /api/v1/routes/:
     get:
       operationId: routes_retrieve
@@ -653,6 +676,29 @@ paths:
     get:
       operationId: search_retrieve
       summary: Status da pesquisa
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchJob'
+          description: ''
+  /api/v1/search/{id}/more/:
+    post:
+      operationId: search_more_create
+      description: Busca a próxima página na fonte (uma consulta) e acrescenta as
+        ofertas à pesquisa.
+      summary: Carregar mais hospedagens
       parameters:
       - in: path
         name: id
@@ -1229,6 +1275,26 @@ components:
       description: |-
         * `total` - Total para o grupo
         * `per_person` - Por pessoa
+    ComparedDeal:
+      type: object
+      properties:
+        source:
+          type: string
+          description: Site de reservas.
+        rate_per_night:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        free_cancellation:
+          type: boolean
+        url:
+          type: string
+          description: Link do Google para o site (sem comissão); vazio se não veio.
+      required:
+      - free_cancellation
+      - rate_per_night
+      - source
+      - url
     CostSummary:
       type: object
       properties:
@@ -2311,6 +2377,24 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/InterestsEnum'
+    PriceComparison:
+      type: object
+      properties:
+        retrieved_at:
+          type: string
+          format: date-time
+        deals:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComparedDeal'
+        booking_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingLink'
+      required:
+      - booking_links
+      - deals
+      - retrieved_at
     PriceUnitEnum:
       enum:
       - per_person
@@ -2446,6 +2530,11 @@ components:
         is_finished:
           type: boolean
           readOnly: true
+        has_more_accommodations:
+          type: boolean
+          readOnly: true
+          description: Há mais hospedagens a carregar em POST /search/{id}/more/ (uma
+            consulta à fonte).
         message:
           type: string
           readOnly: true
@@ -2469,6 +2558,7 @@ components:
       - contains_demo
       - created_at
       - finished_at
+      - has_more_accommodations
       - id
       - is_finished
       - message

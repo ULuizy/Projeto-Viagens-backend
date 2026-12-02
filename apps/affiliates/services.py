@@ -4,11 +4,13 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core import signing
+from django.db.models import Count
 from django.urls import reverse
 
-from .models import AffiliateClick
-from .partners import enabled_partners, get_partner
+from .models import AffiliateClick, AffiliateLink
+from .partners import REGISTRY, enabled_partners, get_partner
 from .partners.base import LinkContext
+from .partners.registered import RegisteredLinkPartner, normalize
 
 SALT = "affiliate-go"
 
@@ -91,3 +93,31 @@ def resolve_click(token):
         return None
     url = target_url(partner, offer)
     return (partner, offer, url, user_id) if url else None
+
+
+def destinations_without_link(limit=50):
+    """
+    Destinos mais pesquisados que ainda não têm link próprio, por parceiro de links cadastrados:
+    [{partner, destination, searches, clicks}]. Só totais por destino, sem dados de usuários.
+    """
+    from apps.search.models import SearchJob
+
+    searches, names = {}, {}
+    for row in SearchJob.objects.values("trip__destination").order_by().annotate(n=Count("id")):
+        key = normalize(row["trip__destination"])
+        searches[key] = searches.get(key, 0) + row["n"]
+        names.setdefault(key, row["trip__destination"])
+    rows = []
+    for partner in (p for p in REGISTRY.values() if isinstance(p, RegisteredLinkPartner)):
+        covered = {normalize(d) for d in AffiliateLink.objects.filter(partner=partner.key, active=True).values_list("destination", flat=True)}
+        clicks = {}
+        for row in (AffiliateClick.objects.filter(partner=partner.key, offer__isnull=False)
+                    .values("offer__trip__destination").order_by().annotate(n=Count("id"))):
+            key = normalize(row["offer__trip__destination"])
+            clicks[key] = clicks.get(key, 0) + row["n"]
+        rows += [
+            {"partner": partner.label, "destination": names[key], "searches": total, "clicks": clicks.get(key, 0)}
+            for key, total in searches.items() if key and key not in covered
+        ]
+    rows.sort(key=lambda r: (-r["searches"], -r["clicks"], r["destination"]))
+    return rows[:limit]

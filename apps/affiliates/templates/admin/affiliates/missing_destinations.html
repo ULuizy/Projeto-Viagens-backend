@@ -1,0 +1,17 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+  <p>Destinos das viagens pesquisadas que ainda usam o link geral (ou não têm botão). Gere o link nas ferramentas oficiais do
+    parceiro e cadastre-o sem editar a URL.</p>
+  <table>
+    <thead><tr><th>Destino</th><th>Parceiro</th><th>Pesquisas</th><th>Cliques</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr><td>{{ row.destination }}</td><td>{{ row.partner }}</td><td>{{ row.searches }}</td><td>{{ row.clicks }}</td></tr>
+      {% empty %}
+        <tr><td colspan="4">Nenhum destino pendente.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p><a href="{% url 'admin:affiliates_affiliatelink_changelist' %}">Voltar aos links</a></p>
+{% endblock %}

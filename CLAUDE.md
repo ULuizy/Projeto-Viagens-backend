@@ -122,19 +122,23 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
   (grátis; só fotos do próprio lugar, nunca de outro). Toda foto exibe o crédito.
 - **Passagens aéreas:** comparar todas as companhias retornadas pela SerpApi (sem restringir a companhias específicas; voos diretos e com escalas, sem duplicatas), com destaques de mais barato, mais rápido e melhor custo-benefício, filtros e ordenação, indicando preço, fonte e data. A compra é externa quando houver link disponível; não prometer emissão dentro do sistema.
 - **Hospedagens e afiliados:** `serpapi_hotels` (Google Hotels via SerpApi, 1 chamada por pesquisa) traz diária, total da
-  estadia, avaliação, fotos, comodidades e o preço de cada site (`deals`), sem limitar a hospedagens da parceira; substitui o
+  estadia, avaliação, fotos e comodidades, sem limitar a hospedagens da parceira; o preço e o link de cada site (`deals`) e
+  as próximas páginas custam 1 chamada cada e só são consultados quando o usuário pede (`services/hotels.py`); substitui o
   Google Places de hospedagens (`replaced_by`). Os botões de reserva vêm de `apps/affiliates` (parceiros em `partners/`,
   ligados em `AFFILIATE_PARTNERS`; hoje `hoteis_com`), com link de saída assinado que registra o clique (`AffiliateClick`).
-  **Restrições dos Termos do Expedia Group Creator & Affiliate Program** (3.2, 11.3, 16.2, 16.2.1, Schedule 5):
-  - links de afiliado podem ser usados em sites e aplicativos próprios; comparar informações de terceiros é permitido sobre bases
-    equivalentes; a relação comercial deve ser divulgada com clareza (aviso de comissão junto aos botões de reserva);
-  - **é proibido modificar links gerados pelas ferramentas oficiais sem autorização**: nunca alterar `landingPage`, `camref`,
-    `creativeref` nem `adref`, nem inventar parâmetros. Os links oficiais ficam cadastrados no admin (`AffiliateLink`), um por destino
-    e um geral como alternativa, e são entregues sem nenhuma alteração (botão "Consultar");
-  - a geração dinâmica (`HOTEIS_COM_LINK_TEMPLATE`/`HOTEIS_COM_LANDING_TEMPLATE`) fica **desativada** pela trava
-    `AFFILIATE_DYNAMIC_LINKS=False`; só ligar com autorização por escrito do Expedia Group;
-  - `AFFILIATE_SHOW_PRICES=False` até validar a comparação de preços e as condições comerciais; o preço ao lado do botão, se um
-    dia ligado, é sempre o do próprio parceiro. Sem compra dentro do app.
+  **Regras do Expedia Group Creator & Affiliate Program** (Termos 3.2, 11.3, 16.2, 16.2.1, Schedule 5 e resposta do suporte
+  do programa, recebida pelo responsável pelo projeto):
+  - o programa **não oferece API, SDK nem geração automática de links**: os links são gerados no Conjunto de Ferramentas do
+    Criador, cadastrados no admin (`AffiliateLink`), um por destino e um geral como alternativa, e entregues sem nenhuma
+    alteração (botão "Consultar");
+  - **não é autorizado modificar parâmetros** (`landingPage`, `camref`, `creativeref`, `adref` etc.) nem inventá-los; não
+    montar links por código (a antiga geração por modelo foi removida);
+  - links de afiliado são permitidos em sites e nos apps Android e iOS, com o rastreamento padrão (abrir no navegador do
+    sistema, pelo link de saída) e experiência fluida;
+  - comparação de preços é permitida se justa e equivalente, sem usar de forma contrária aos Termos tarifas não obtidas do
+    Expedia Group; `AFFILIATE_SHOW_PRICES=False`, e o preço ao lado do botão, se um dia ligado, é sempre o do próprio parceiro;
+  - a relação de afiliação deve ser divulgada de forma clara e visível junto aos botões de reserva, conforme a lei
+    brasileira e os Termos. Sem compra dentro do app.
 - **Arquivos enviados (foto de perfil):** sempre pelo storage padrão do Django (`local` em desenvolvimento, `s3`/CDN em
   produção), nunca em disco do servidor da API. Reprocessar o upload (WebP em vários tamanhos, sem EXIF), validar por
   decodificação, nomes com hash do conteúdo e cache imutável. Apagar os arquivos ao remover a foto ou excluir a conta (LGPD).

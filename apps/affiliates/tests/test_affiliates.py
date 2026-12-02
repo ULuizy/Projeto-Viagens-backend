@@ -1,4 +1,4 @@
-"""Afiliados: links montados só com configuração do parceiro, cliques registrados, nada de dados de outro site."""
+"""Afiliados: só links oficiais cadastrados e sem alteração, cliques registrados, nada de dados de outro site."""
 
 from datetime import date
 from decimal import Decimal
@@ -12,11 +12,9 @@ from django.utils import timezone
 from apps.affiliates import services
 from apps.affiliates.models import AffiliateClick, AffiliateLink
 from apps.affiliates.partners import get_partner
+from apps.affiliates.partners.base import BuiltLink
 from apps.search.models import Offer
 from common.testing import APITestBase, make_trip, make_user
-
-TEMPLATE = "https://exemplo.hoteis.test/aff?dest={destination}&in={check_in}&out={check_out}&g={guests}&h={hotel_name}"
-
 
 class AffiliateTestBase(APITestBase):
     def setUp(self):
@@ -33,78 +31,56 @@ class AffiliateTestBase(APITestBase):
         )
 
 
-@override_settings(AFFILIATE_PARTNERS=["hoteis_com"], HOTEIS_COM_LINK_TEMPLATE=TEMPLATE, AFFILIATE_DYNAMIC_LINKS=True)
-class HoteisComLinkTests(AffiliateTestBase):
-    def test_template_preserves_dates_guests_and_hotel_with_encoding(self):
-        url = get_partner("hoteis_com").build_url(services.context_for(self.hotel()))
-        self.assertEqual(
-            url,
-            "https://exemplo.hoteis.test/aff?dest=Salvador%20%28BA%29&in=2027-01-10&out=2027-01-13&g=2"
-            "&h=Hotel%20%26%20Mar%20%3CBahia%3E",
-        )
+OFFICIAL = (
+    "https://www.hotels.com/affiliate?landingPage=https%3A%2F%2Fwww.hoteis.com%2FHotel-Search%3Fdestination%3DSalvador"
+    "%252C%2BBahia%26startDate%3D2026-12-15%26endDate%3D2026-12-16%26adults%3D2&camref=C1&creativeref=R2&adref=A3"
+)
+GENERAL = "https://www.hotels.com/affiliate?landingPage=geral&camref=C1"
 
-    @override_settings(
-        HOTEIS_COM_LINK_TEMPLATE="https://www.hotels.com/affiliate?landingPage={landing}&camref=CAM&creativeref=CRE&adref=ADR",
-        HOTEIS_COM_LANDING_TEMPLATE=(
-            "https://www.hoteis.com/Hotel-Search?destination={destination}&flexibility=0_DAY&d1={check_in}"
-            "&startDate={check_in}&d2={check_out}&endDate={check_out}&adults={guests}&rooms=1"
-        ),
-    )
-    def test_landing_page_is_encoded_twice_like_the_program_link_and_tracking_ids_stay_literal(self):
-        from apps.affiliates.partners.base import LinkContext
 
-        context = LinkContext(destination="Porto Seguro, Bahia (estado), Brasil", check_in=date(2026, 12, 15),
-                              check_out=date(2026, 12, 16), guests=2, hotel_name="Hotel X")
-        built = get_partner("hoteis_com").build(context)
-        self.assertEqual(
-            built.url,
-            "https://www.hotels.com/affiliate?landingPage="
-            "https%3A%2F%2Fwww.hoteis.com%2FHotel-Search%3Fdestination%3DPorto%2BSeguro%252C%2BBahia%2B%2528estado%2529"
-            "%252C%2BBrasil%26flexibility%3D0_DAY%26d1%3D2026-12-15%26startDate%3D2026-12-15%26d2%3D2026-12-16"
-            "%26endDate%3D2026-12-16%26adults%3D2%26rooms%3D1&camref=CAM&creativeref=CRE&adref=ADR",
-        )
-        self.assertFalse(built.exact)  # a página de destino não identifica a hospedagem: "Consultar"
+def register(url=OFFICIAL, destination="Salvador", **extra):
+    AffiliateLink.objects.create(partner="hoteis_com", destination=destination, url=url, **extra)
+    cache.clear()
 
-    @override_settings(
-        HOTEIS_COM_LINK_TEMPLATE="https://www.hotels.com/affiliate?landingPage={landing}&camref=CAM",
-        HOTEIS_COM_LANDING_TEMPLATE="https://www.hoteis.com/Hotel-Search?destination={city}&adults={guests}",
-    )
-    def test_city_placeholder_drops_state_suffix(self):
-        url = get_partner("hoteis_com").build_url(services.context_for(self.hotel()))
-        self.assertIn("destination%3DSalvador%26adults%3D2", url)
 
-    @override_settings(HOTEIS_COM_LINK_TEMPLATE="https://www.hotels.com/affiliate?landingPage={landing}&camref=CAM", HOTEIS_COM_LANDING_TEMPLATE="")
-    def test_landing_marker_without_landing_template_yields_no_link(self):
-        self.assertEqual(get_partner("hoteis_com").build_url(services.context_for(self.hotel())), "")
+@override_settings(AFFILIATE_PARTNERS=["hoteis_com"])
+class RegisteredLinkTests(AffiliateTestBase):
+    def url(self):
+        return get_partner("hoteis_com").build_url(services.context_for(self.hotel()))
 
-    def test_unknown_placeholder_or_unsafe_scheme_yields_no_link(self):
-        partner, context = get_partner("hoteis_com"), services.context_for(self.hotel())
-        with override_settings(HOTEIS_COM_LINK_TEMPLATE="https://x.test/?id={affiliate_secret}"):
-            self.assertEqual(partner.build_url(context), "")
-        with override_settings(HOTEIS_COM_LINK_TEMPLATE="http://x.test/?d={destination}"):
-            self.assertEqual(partner.build_url(context), "")
-        with override_settings(HOTEIS_COM_LINK_TEMPLATE="javascript:alert({destination})"):
-            self.assertEqual(partner.build_url(context), "")
+    def test_official_link_is_returned_byte_for_byte_and_never_exact(self):
+        register()
+        offer = self.hotel()
+        built = get_partner("hoteis_com").build(services.context_for(offer), offer)
+        self.assertEqual((built.url, built.exact), (OFFICIAL, False))
 
-    @override_settings(HOTEIS_COM_LINK_TEMPLATE="")
-    def test_registered_links_by_destination_then_general(self):
-        partner, context = get_partner("hoteis_com"), services.context_for(self.hotel())
-        self.assertEqual(partner.build_url(context), "")  # nada configurado: sem botão
-        AffiliateLink.objects.create(partner="hoteis_com", destination="", url="https://geral.hoteis.test/x")
-        cache.clear()
-        self.assertEqual(partner.build_url(context), "https://geral.hoteis.test/x")
-        AffiliateLink.objects.create(partner="hoteis_com", destination="Salvador", url="https://salvador.hoteis.test/y")
-        cache.clear()
-        self.assertEqual(partner.build_url(context), "https://salvador.hoteis.test/y")
+    def test_destination_link_wins_and_general_link_is_the_fallback(self):
+        self.assertEqual(self.url(), "")  # nada cadastrado: sem botão
+        register(GENERAL, destination="")
+        register("https://www.hotels.com/affiliate?camref=PS", destination="Porto Seguro")
+        self.assertEqual(self.url(), GENERAL)  # viagem para Salvador
+        register()
+        self.assertEqual(self.url(), OFFICIAL)
+
+    def test_inactive_or_non_https_link_yields_no_button(self):
+        register(active=False)
+        self.assertEqual(self.url(), "")
+        register("http://www.hotels.com/affiliate?camref=C1", destination="")
+        self.assertEqual(services.booking_links(self.hotel()), [])
 
     def test_disabled_partner_is_unavailable(self):
+        register()
         with override_settings(AFFILIATE_PARTNERS=[]):
             self.assertIsNone(get_partner("hoteis_com"))
             self.assertEqual(services.booking_links(self.hotel()), [])
 
 
-@override_settings(AFFILIATE_PARTNERS=["hoteis_com"], HOTEIS_COM_LINK_TEMPLATE=TEMPLATE, AFFILIATE_DYNAMIC_LINKS=True)
+@override_settings(AFFILIATE_PARTNERS=["hoteis_com"])
 class BookingLinksTests(AffiliateTestBase):
+    def setUp(self):
+        super().setUp()
+        register()
+
     def deals(self):
         return [
             {"source": "Booking.com", "rate_per_night": "280.00", "free_cancellation": True},
@@ -112,31 +88,19 @@ class BookingLinksTests(AffiliateTestBase):
         ]
 
     @override_settings(AFFILIATE_SHOW_PRICES=True)
-    def test_price_shown_is_the_partner_own_never_another_site(self):
+    def test_registered_link_is_a_search_without_price_even_when_prices_are_on(self):
         link = services.booking_links(self.hotel(deals=self.deals()))[0]
-        self.assertEqual((link["partner"], link["matches_property"], link["price_per_night"], link["listed_source"]),
-                         ("hoteis_com", True, Decimal("299.00"), "Hotels.com"))
-        only_booking = services.booking_links(self.hotel(deals=self.deals()[:1]))[0]
-        self.assertIsNone(only_booking["price_per_night"])  # parceiro não listado: nunca mostra o preço do Booking
-        self.assertFalse(only_booking["matches_property"])  # sem confirmação de que ele lista a hospedagem: "Consultar"
+        self.assertEqual((link["matches_property"], link["price_per_night"], link["listed_source"]),
+                         (False, None, "Hotels.com"))
 
-    def test_prices_are_hidden_by_default(self):
-        link = services.booking_links(self.hotel(deals=self.deals()))[0]
-        self.assertEqual((link["matches_property"], link["price_per_night"]), (True, None))
+    def test_price_of_an_exact_link_is_the_partner_own_and_only_when_enabled(self):
+        partner, offer = get_partner("hoteis_com"), self.hotel(deals=self.deals())
+        with mock.patch.object(partner, "build", return_value=BuiltLink(OFFICIAL, exact=True)):
+            self.assertIsNone(services.booking_links(offer)[0]["price_per_night"])
+            with override_settings(AFFILIATE_SHOW_PRICES=True):
+                self.assertEqual(services.booking_links(offer)[0]["price_per_night"], Decimal("299.00"))
 
-    @override_settings(AFFILIATE_SHOW_PRICES=True, HOTEIS_COM_LINK_TEMPLATE="https://x.hoteis.test/?d={destination}&in={check_in}&out={check_out}&g={guests}")
-    def test_template_without_hotel_name_is_a_destination_search_without_price(self):
-        link = services.booking_links(self.hotel(deals=self.deals()))[0]
-        self.assertEqual((link["matches_property"], link["price_per_night"]), (False, None))
-
-    @override_settings(AFFILIATE_SHOW_PRICES=True, HOTEIS_COM_LINK_TEMPLATE="")
-    def test_registered_destination_link_is_a_search_never_an_exact_match(self):
-        AffiliateLink.objects.create(partner="hoteis_com", destination="Salvador", url="https://salvador.hoteis.test/y")
-        cache.clear()
-        link = services.booking_links(self.hotel(deals=self.deals()))[0]
-        self.assertEqual((link["matches_property"], link["price_per_night"]), (False, None))
-
-    def test_booking_links_reach_the_api_without_exposing_the_built_url(self):
+    def test_booking_links_reach_the_api_without_exposing_the_partner_url(self):
         hotel = self.hotel(deals=self.deals())
         job = self.run_search(self.trip, ["accommodation"])
         hotel.search_job = job
@@ -146,24 +110,28 @@ class BookingLinksTests(AffiliateTestBase):
         item = next(o for o in data["results"] if o["id"] == hotel.pk)
         link = item["booking_links"][0]
         self.assertTrue(link["url"].startswith("http://testserver/api/v1/go/"))
+        self.assertIn("afiliado", link["disclosure"])
         self.assertIn("comissão", link["disclosure"])
-        self.assertIn("Hoteis.com", link["disclosure"])
-        self.assertNotIn("exemplo.hoteis.test", link["url"])
+        self.assertNotIn("hotels.com", link["url"])
         self.assertEqual([d["source"] for d in item["deals"]], ["Booking.com", "Hotels.com"])
 
 
-@override_settings(AFFILIATE_PARTNERS=["hoteis_com"], HOTEIS_COM_LINK_TEMPLATE=TEMPLATE, AFFILIATE_DYNAMIC_LINKS=True)
+@override_settings(AFFILIATE_PARTNERS=["hoteis_com"])
 class GoRedirectTests(AffiliateTestBase):
+    def setUp(self):
+        super().setUp()
+        register()
+
     def test_click_is_recorded_and_redirects_to_the_partner(self):
         offer = self.hotel()
         path = services.signed_path(offer, get_partner("hoteis_com"), self.user)
         response = self.client.get(path)
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response["Location"].startswith("https://exemplo.hoteis.test/aff?dest=Salvador"))
+        self.assertEqual(response["Location"], OFFICIAL)  # nada de landingPage/camref/creativeref/adref alterado
         self.assertEqual(response["Cache-Control"], "no-store")
         click = AffiliateClick.objects.get()
         self.assertEqual((click.partner, click.offer_id, click.user_id, click.target_host),
-                         ("hoteis_com", offer.pk, self.user.pk, "exemplo.hoteis.test"))
+                         ("hoteis_com", offer.pk, self.user.pk, "www.hotels.com"))
 
     def test_invalid_tampered_or_expired_tokens_are_404_and_not_counted(self):
         offer = self.hotel()
@@ -187,37 +155,21 @@ class GoRedirectTests(AffiliateTestBase):
         self.assertEqual(self.client.get(path).status_code, 404)
 
 
-OFFICIAL = (
-    "https://www.hotels.com/affiliate?landingPage=https%3A%2F%2Fwww.hoteis.com%2FHotel-Search%3Fdestination%3DPorto%2BSeguro"
-    "%252C%2BBahia%26regionId%3D6053146%26startDate%3D2026-12-15%26endDate%3D2026-12-16%26adults%3D2&camref=C1&creativeref=R2&adref=A3"
-)
-
-
-@override_settings(AFFILIATE_PARTNERS=["hoteis_com"], HOTEIS_COM_LINK_TEMPLATE=TEMPLATE, AFFILIATE_DYNAMIC_LINKS=False)
-class DynamicLinksLockTests(AffiliateTestBase):
-    """Sem autorização por escrito do programa, nenhum link oficial é modificado."""
-
-    def test_templates_are_ignored_while_the_lock_is_on(self):
-        self.assertEqual(get_partner("hoteis_com").build_url(services.context_for(self.hotel())), "")
-        self.assertEqual(services.booking_links(self.hotel()), [])
-
-    def test_registered_official_links_are_returned_byte_for_byte(self):
-        self.trip.destination = "Porto Seguro (BA)"
-        self.trip.save()
-        AffiliateLink.objects.create(partner="hoteis_com", destination="Porto Seguro", url=OFFICIAL)
-        cache.clear()
-        offer = self.hotel()
-        built = get_partner("hoteis_com").build(services.context_for(offer), offer)
-        self.assertEqual((built.url, built.exact), (OFFICIAL, False))
-        response = self.client.get(services.signed_path(offer, get_partner("hoteis_com")))
-        self.assertEqual(response["Location"], OFFICIAL)  # nada de landingPage/camref/creativeref/adref alterado
-
-    def test_general_link_is_the_fallback_for_destinations_without_their_own(self):
-        AffiliateLink.objects.create(partner="hoteis_com", destination="", url="https://www.hotels.com/affiliate?landingPage=geral&camref=C1")
-        AffiliateLink.objects.create(partner="hoteis_com", destination="Porto Seguro", url=OFFICIAL)
-        cache.clear()
-        link = services.booking_links(self.hotel())[0]  # viagem para Salvador
-        self.assertEqual(link["matches_property"], False)
-        offer = self.hotel()
-        self.assertEqual(get_partner("hoteis_com").build(services.context_for(offer), offer).url,
-                         "https://www.hotels.com/affiliate?landingPage=geral&camref=C1")
+@override_settings(AFFILIATE_PARTNERS=["hoteis_com"])
+class MissingDestinationsTests(AffiliateTestBase):
+    def test_searched_destinations_without_own_link_are_listed_for_staff(self):
+        other = make_trip(self.user, destination="Ji-Paraná (RO)")
+        for trip in (other, other, self.trip):
+            self.run_search(trip, ["accommodation"])
+        register(GENERAL, destination="")
+        rows = services.destinations_without_link()
+        self.assertEqual([(r["destination"], r["searches"]) for r in rows], [("Ji-Paraná (RO)", 2), ("Salvador (BA)", 1)])
+        register(destination="Ji-Paraná")
+        self.assertEqual([r["destination"] for r in services.destinations_without_link()], ["Salvador (BA)"])
+        url = reverse("admin:affiliates_missing_destinations")
+        self.assertEqual(self.client.get(url).status_code, 302)  # exige login de staff
+        self.user.is_staff = self.user.is_superuser = True
+        self.user.save()
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(url), "Salvador (BA)")
+        self.assertContains(self.client.get(reverse("admin:affiliates_affiliatelink_changelist")), "Destinos sem link")

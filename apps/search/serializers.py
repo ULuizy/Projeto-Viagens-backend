@@ -6,7 +6,7 @@ from apps.affiliates import services as affiliates
 
 from .models import Offer, SearchJob
 from .selectors import HIGHLIGHT_CRITERIA, SORT_OPTIONS
-from .services import photos
+from .services import hotels, photos
 
 
 class BookingLinkSerializer(serializers.Serializer):
@@ -27,6 +27,19 @@ class BookingLinkSerializer(serializers.Serializer):
     )
     free_cancellation = serializers.BooleanField()
     disclosure = serializers.CharField(help_text="Aviso de comissão a exibir junto ao botão.")
+
+
+class ComparedDealSerializer(serializers.Serializer):
+    source = serializers.CharField(help_text="Site de reservas.")
+    rate_per_night = serializers.DecimalField(max_digits=12, decimal_places=2)
+    free_cancellation = serializers.BooleanField()
+    url = serializers.CharField(allow_blank=True, help_text="Link do Google para o site (sem comissão); vazio se não veio.")
+
+
+class PriceComparisonSerializer(serializers.Serializer):
+    retrieved_at = serializers.DateTimeField()
+    deals = ComparedDealSerializer(many=True)
+    booking_links = BookingLinkSerializer(many=True)
 
 
 class OfferSerializer(serializers.ModelSerializer):
@@ -147,18 +160,24 @@ class SearchJobSerializer(serializers.ModelSerializer):
     category_counts = serializers.SerializerMethodField()
     contains_demo = serializers.SerializerMethodField()
     is_finished = serializers.BooleanField(read_only=True)
+    has_more_accommodations = serializers.SerializerMethodField(
+        help_text="Há mais hospedagens a carregar em POST /search/{id}/more/ (uma consulta à fonte).",
+    )
 
     class Meta:
         model = SearchJob
         fields = (
             "id", "trip", "status", "categories", "provider_results", "offers_count", "category_counts",
-            "contains_demo", "is_finished", "message", "created_at", "started_at", "finished_at",
+            "contains_demo", "is_finished", "has_more_accommodations", "message", "created_at", "started_at", "finished_at",
         )
         read_only_fields = fields
 
     def get_category_counts(self, job) -> dict[str, int]:
         counts = dict(job.offers.values_list("category").order_by().annotate(n=Count("id")))
         return {category: counts.get(category, 0) for category in Offer.Category.values}
+
+    def get_has_more_accommodations(self, job) -> bool:
+        return hotels.next_page_record(job) is not None
 
     def get_contains_demo(self, job) -> bool:
         return job.offers.filter(data_kind=Offer.DataKind.DEMO).exists()

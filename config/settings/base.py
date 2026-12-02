@@ -164,6 +164,7 @@ REST_FRAMEWORK = {
         "avatar": "10/minute",  # envio/remoção de foto de perfil (reprocessa a imagem)
         "photo": "120/minute",  # fotos de fornecedores (cada uma pode custar uma chamada)
         "routes": "60/minute",
+        "deals": "30/hour",  # comparação de preços de uma hospedagem (cada uma consulta a fonte)
         "ai": "10/hour",  # assistente de IA (cada chamada custa tokens)
         "go": "60/minute",  # saída para parceiros de afiliados (registra o clique)
     },
@@ -251,6 +252,7 @@ NOMINATIM_URL = env("NOMINATIM_URL", "https://nominatim.openstreetmap.org")
 OVERPASS_URLS = env_list("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
 OSRM_URL = env("OSRM_URL")  # ex.: https://router.project-osrm.org (servidor de demonstração, uso leve)
 SERPAPI_API_KEY = env("SERPAPI_API_KEY")
+SEARCH_HOTEL_MAX_PAGES = env_int("SEARCH_HOTEL_MAX_PAGES", 5)  # páginas de hospedagens por pesquisa (~20 cada)
 BOOKING_API_KEY = env("BOOKING_API_KEY")  # Demand API: exige contrato de Managed Affiliate Partner
 BOOKING_AFFILIATE_ID = env("BOOKING_AFFILIATE_ID")
 BUSBUD_TOKEN = env("BUSBUD_TOKEN")
@@ -305,16 +307,9 @@ LOGGING = {
 # --- Afiliados (apps/affiliates) ------------------------------------------------
 # Parceiros ligados, separados por vírgula (hoje: hoteis_com). Vazio = nenhum botão de reserva de parceiro.
 AFFILIATE_PARTNERS = env_list("AFFILIATE_PARTNERS", "")
-# Hoteis.com (Expedia Group Travel Creator Program): modelo de link copiado do SEU painel, com marcadores
-# {destination}, {check_in}, {check_out}, {guests}, {hotel_name} e {nights}. Vazio = usa os links cadastrados no admin.
-HOTEIS_COM_LINK_TEMPLATE = env("HOTEIS_COM_LINK_TEMPLATE")
-# Página de destino dentro do link ({landing}), com os mesmos marcadores (mais {city}). Veja o README.
-HOTEIS_COM_LANDING_TEMPLATE = env("HOTEIS_COM_LANDING_TEMPLATE")
-# Mostra ao lado do botão a diária que o Google Hotels informou para o parceiro (só com link da hospedagem).
-# TRAVA: geração dinâmica de links (preencher o modelo com destino/datas/hóspedes a cada pesquisa). Os Termos do Expedia
-# Group Creator & Affiliate Program (seções 16.2 e 16.2.1) restringem a modificação de links gerados pelas ferramentas
-# oficiais sem autorização. Mantenha False até haver autorização por escrito; com False, os modelos acima são ignorados
-# e só os links cadastrados no admin (AffiliateLink), usados sem nenhuma alteração, valem.
-AFFILIATE_DYNAMIC_LINKS = env_bool("AFFILIATE_DYNAMIC_LINKS", False)
+# Os links da Hoteis.com são gerados nas ferramentas oficiais e cadastrados no admin (AffiliateLink); o programa não
+# autoriza montar nem alterar links por código.
+# Mostra ao lado do botão a diária que o Google Hotels informou para o parceiro, só em link que leve à hospedagem
+# (nenhum parceiro atual). Mantenha False.
 AFFILIATE_SHOW_PRICES = env_bool("AFFILIATE_SHOW_PRICES", False)
 AFFILIATE_LINK_TTL = env_int("AFFILIATE_LINK_TTL", 6 * 3600)  # validade do link assinado de saída
