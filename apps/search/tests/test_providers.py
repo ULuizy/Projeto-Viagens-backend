@@ -372,18 +372,18 @@ class SerpApiTests(ProviderTestBase):
         with mock.patch(HTTP, side_effect=router({"search.json": FakeResponse(payload=payload)}, calls)):
             return self.run_search(self.trip, ["transport"])
 
-    def test_search_compares_airlines_and_keeps_one_way_adult_prices(self):
+    def test_search_compares_airlines_and_prices_the_whole_group(self):
         calls = []
         job = self.run_flights(calls)
         offers = list(job.offers.filter(direction="outbound").order_by("price"))
         self.assertEqual([o.provider for o in offers], ["serpapi_flights"] * 3)
         self.assertEqual([o.title.split(" (")[0] for o in offers], ["GOL", "LATAM", "Azul"])
         self.assertEqual((offers[0].data_kind, offers[0].price, offers[0].price_unit, offers[0].duration_minutes),
-                         ("real", Decimal("640"), "per_person", 150))
+                         ("real", Decimal("640"), "per_group", 150))
         self.assertIn("google.com/travel/flights", offers[0].booking_url)
         self.assertFalse(job.offers.filter(provider="demo_flights").exists())
         params = calls[0][2]["params"]
-        self.assertEqual((params["adults"], params["departure_id"], params["type"]), (1, "GRU,CGH", 2))
+        self.assertEqual((params["adults"], params["departure_id"], params["type"]), (self.trip.travelers, "GRU,CGH", 2))
         self.assertNotIn("include_airlines", params)
         self.assertEqual(len(calls), 2)  # ida e volta
 

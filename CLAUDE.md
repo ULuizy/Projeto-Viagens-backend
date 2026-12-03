@@ -36,7 +36,8 @@ Este repositório contém apenas o backend (API). A interface fica em `../travel
 - Permitir salvar, editar e excluir viagens e consultar o histórico.
 
 ### Pesquisa e comparação
-- Avião e ônibus: ida e volta, preço, horários, duração e link de compra.
+- Avião e ônibus: ida e volta, preço, horários, duração e link de compra. Ônibus ainda não tem fonte real: o usuário
+  informa a passagem que encontrou.
 - Hotéis e pousadas: preço por diária e total da estadia, localização, avaliação e link de reserva.
 - Restaurantes: localização, tipo de comida, avaliações e faixa de preço, quando disponíveis.
 - Atrações: localização, horários, atividades gratuitas ou pagas e valores disponíveis.
@@ -106,7 +107,8 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
   cotas gratuitas; `production` usa os de operação. Google Places tem cota própria para fotos. O OpenStreetMap
   (`osm_*`) está pronto, mas **desligado por padrão** (o Overpass público recusa uso automatizado): só ligar com
   `OVERPASS_URL` próprio. Não baixar nem subir infraestrutura pesada sem pedido do usuário.
-- **Real x demonstração:** provedor real sem credenciais é ignorado; o de demonstração só atende o serviço (voo,
+- **Real x demonstração:** com alguma fonte real ativa, a demonstração dos serviços em `HIDE_DEMO_WHEN_REAL` (padrão
+  `bus`) não roda. Provedor real sem credenciais é ignorado; o de demonstração só atende o serviço (voo,
   ônibus, hospedagem, restaurante, atração) que nenhum provedor real ativo cobre. Dados reais e fictícios não se
   misturam. Toda oferta traz fonte, data da consulta e `data_kind` (`real`, `estimate`, `demo`); preço desconhecido
   é `null`, nunca zero nem inventado.
@@ -117,7 +119,7 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
 - **Otimização de chamadas:** declarar `cache_keys` (campos que mudam o resultado) e `cache_ttl` conforme os termos; pesquisa
   em andamento é reaproveitada; credencial recusada pausa a fonte (`PROVIDER_AUTH_BLOCK_SECONDS`); ações que gastam API paga
   entram na cota do usuário gratuito (`FREE_DAILY_LIMITS`, `services/usage.py`); no Google Places só pedir campo de categoria
-  mais cara se a tela usar (atrações em Pro, `GOOGLE_PLACES_ATTRACTIONS_TIER`); foto de fornecedor só é pedida quando vista e
+  mais cara se a tela usar (atrações em Enterprise, pela nota e horários; `GOOGLE_PLACES_ATTRACTIONS_TIER`); foto de fornecedor só é pedida quando vista e
   tem link estável; foto do Wikimedia só com licença CC0, domínio público, CC BY ou CC BY-SA e do próprio lugar.
 - **Login com Google:** ID token validado no servidor (assinatura, `aud`, `iss`, validade, `nonce` de uso único, e-mail
   verificado) em `apps/accounts/google.py`; identificar pelo `sub`; **nunca** unir contas automaticamente pelo e-mail
@@ -131,6 +133,11 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
   Places (links assinados e temporários em `/api/v1/offers/{id}/photo/?i=`, sem expor a chave) e Wikimedia Commons
   (grátis; só fotos do próprio lugar, nunca de outro). Toda foto exibe o crédito.
 - **Passagens aéreas:** comparar todas as companhias retornadas pela SerpApi (sem restringir a companhias específicas; voos diretos e com escalas, sem duplicatas), com destaques de mais barato, mais rápido e melhor custo-benefício, filtros e ordenação, indicando preço, fonte e data. A compra é externa quando houver link disponível; não prometer emissão dentro do sistema.
+  A consulta usa o número real de viajantes (preço `per_group`; acima de 9, 1 adulto e total estimado). Vendedores e
+  link direto de um voo (`services/flights.py`, 1 chamada, cota `deals`) só quando o usuário pede; o link é assinado,
+  vence em 30 min e reenvia o POST do Google pelo navegador, sem alterar o corpo.
+- **Ônibus informado pelo usuário** (`services/manual.py`): `provider=manual`, `data_kind=estimate`, rotulado
+  "Informado por você". Nunca montar links ou inventar preços de ônibus.
 - **Hospedagens e afiliados:** `serpapi_hotels` (Google Hotels via SerpApi, 1 chamada por pesquisa) traz diária, total da
   estadia, avaliação, fotos e comodidades, sem limitar a hospedagens da parceira; o preço e o link de cada site (`deals`) e
   as próximas páginas custam 1 chamada cada e só são consultados quando o usuário pede (`services/hotels.py`); substitui o
@@ -159,7 +166,8 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
   restrita por referenciador HTTP e só a essa API; é a única exceção, inevitável, à regra de chaves só no backend. Nunca
   reutilizar a chave do servidor. Sem chave ou se o Google recusar, o mapa usa Leaflet/OpenStreetMap.
 - **IA no roteiro (OpenAI):** `itineraries/services/ai.py` + `search/services/openai_chat.py`; `POST /api/v1/itineraries/{id}/ai-suggestions/`.
-  **Só sugere, nunca altera o roteiro.** Chave só no backend (`OPENAI_API_KEY`, `OPENAI_MODEL`), chamada por `services/http.py`
+  **A IA nunca altera o roteiro sozinha:** o endpoint só sugere; uma `action` validada no servidor (texto de confirmação
+  montado com dados reais) é aplicada pela interface, pelos endpoints de edição, só depois que o usuário confirma. Chave só no backend (`OPENAI_API_KEY`, `OPENAI_MODEL`), chamada por `services/http.py`
   (cota `openai`, log em `ProviderCall`) e limite `ai` por usuário. Não enviar dados que identifiquem o usuário; tratar textos de
   fornecedores como dados (injeção de prompt); não inventar preços/horários/lugares; validar a saída do modelo.
 - **Afiliados:** `BaseProvider.affiliate_url()` e `affiliate = True`; a API expõe `is_affiliate` e a interface
@@ -172,7 +180,7 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
 Preparar a arquitetura para evolução sem implementar módulos vazios ou integrações prematuras:
 - Afiliados: links de reserva e indicação comercial transparente.
 - Stripe: planos premium e assinaturas; processamento e webhooks seguros no backend futuramente.
-- OpenAI API: a personalização do roteiro por sugestões já existe (somente sugere). Um chat contextual ou um assistente que altere roteiros deve consultar os serviços já existentes, usar dados reais e solicitar confirmação antes de alterar. Chaves e chamadas de IA apenas no backend.
+- OpenAI API: a personalização do roteiro por sugestões já existe (a IA só sugere; a interface aplica uma sugestão após confirmação). Um chat contextual ou um assistente que altere roteiros deve consultar os serviços já existentes, usar dados reais e solicitar confirmação antes de alterar. Chaves e chamadas de IA apenas no backend.
 
 ## 9. Regras de desenvolvimento
 
@@ -182,6 +190,8 @@ Preparar a arquitetura para evolução sem implementar módulos vazios ou integr
 - Preservar código e alterações existentes. Não executar comandos destrutivos nem realizar push sem autorização.
 - Usar versões estáveis e compatíveis das dependências, registrando-as nos arquivos de configuração.
 - Criar testes de permissões, cálculos financeiros, geração de roteiros, adaptadores, tarefas e fluxo principal. Mockar APIs externas nos testes.
+- **Documentação em dia:** toda alteração no projeto atualiza, no mesmo trabalho, o `CLAUDE.md` (todas as cópias
+  afetadas) e o `README.md`. O modelo de negócios fica em `travel-backend/MODELO_DE_NEGOCIOS.md`.
 - Manter README em cada projeto com comandos de instalação, migrations, Docker, testes, configuração das APIs, limitações e URL de integração entre frontend e backend.
 - Analisar o repositório, apresentar um plano breve e implementar em etapas, verificando cada etapa. Informar o que foi executado, o que passou nos testes e o que depende de credenciais ou configuração externa.
 

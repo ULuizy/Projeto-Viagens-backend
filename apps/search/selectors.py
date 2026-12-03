@@ -4,10 +4,12 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import Offer
 from .pricing import estimate_total
+from .services.manual import PROVIDER as MANUAL_PROVIDER
 
 SORT_OPTIONS = {
     "best_value": "Melhor custo-benefício",
@@ -35,6 +37,11 @@ HIGHLIGHT_CRITERIA = {
 }
 
 
+def job_offers(job):
+    """Resultados da pesquisa mais as passagens que o usuário informou na viagem (valem para qualquer pesquisa)."""
+    return Offer.objects.filter(Q(search_job=job) | Q(trip_id=job.trip_id, provider=MANUAL_PROVIDER))
+
+
 def compare_offers(
     job, category, sort="price", max_price=None, min_rating=None, kind=None, direction=None,
     max_stops=None, airline=None, max_duration=None,
@@ -47,7 +54,7 @@ def compare_offers(
     critério escolhido vão para o fim da lista.
     """
     trip = job.trip
-    qs = job.offers.filter(category=category)
+    qs = job_offers(job).filter(category=category)
     if kind:
         qs = qs.filter(kind=kind)
     if direction:

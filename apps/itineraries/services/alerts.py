@@ -39,6 +39,10 @@ def build_alerts(itinerary, items=None, summary=None):
     if summary.demo_items:
         alert("info", "Este roteiro contém dados de DEMONSTRAÇÃO (fictícios), não preços reais.")
 
+    other_group = {i.offer.extra.get("passengers") for i in items if i.offer.kind == Offer.Kind.FLIGHT} - {None, 1, trip.travelers}
+    if other_group:
+        alert("warning", "Há voo consultado para outra quantidade de passageiros. Pesquise novamente e troque o item.")
+
     stale_before = timezone.now() - timedelta(hours=settings.SEARCH_STALE_AFTER_HOURS)
     if any(not i.offer.is_demo and i.offer.retrieved_at < stale_before for i in items):
         alert(

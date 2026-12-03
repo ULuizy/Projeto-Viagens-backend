@@ -239,6 +239,10 @@ SEARCH_PROVIDERS = env_list(
     "demo_flights,demo_buses,demo_accommodations,demo_restaurants,demo_attractions",
 )
 
+# Serviços cuja demonstração some assim que houver QUALQUER fonte real ativa, para não misturar preços fictícios
+# com reais. Ônibus não tem fonte real sem contrato: o usuário informa a passagem que encontrou. Vazio = mostrar.
+HIDE_DEMO_WHEN_REAL = [s.strip() for s in env("HIDE_DEMO_WHEN_REAL", "bus").split(",") if s.strip()]
+
 # Credenciais e opções dos fornecedores. Só existem no backend, lidas do ambiente (.env), nunca versionadas.
 GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY")  # Places API (New), Routes API e Geocoding API
 # Geocodificação de destinos: "google" (Geocoding API; exige GOOGLE_MAPS_API_KEY) ou "nominatim" (OpenStreetMap, grátis).
@@ -251,8 +255,9 @@ OPENAI_URL = env("OPENAI_URL", "https://api.openai.com/v1")
 OPENAI_TIMEOUT = env_int("OPENAI_TIMEOUT", 45)
 # Campos pedidos ao Google: define o SKU cobrado. Pro = sem avaliações; Enterprise = com avaliações e faixa de preço.
 GOOGLE_PLACES_TIER = env("GOOGLE_PLACES_TIER", "enterprise")  # "pro" ou "enterprise"
-# Atrações usam a categoria mais barata (Pro: sem nota, horários nem site). "pro" em GOOGLE_PLACES_TIER vale para tudo.
-GOOGLE_PLACES_ATTRACTIONS_TIER = env("GOOGLE_PLACES_ATTRACTIONS_TIER", "pro")
+# Atrações em Enterprise trazem nota, horários e site (usados no filtro e nos conflitos do roteiro). "pro" é mais
+# barato e sem esses campos. "pro" em GOOGLE_PLACES_TIER vale para tudo.
+GOOGLE_PLACES_ATTRACTIONS_TIER = env("GOOGLE_PLACES_ATTRACTIONS_TIER", "enterprise")
 # Cota diária por usuário gratuito, "ação=limite": search (pesquisas), deals (comparar hotel), more (carregar mais).
 FREE_DAILY_LIMITS = {
     name.strip(): int(limit)

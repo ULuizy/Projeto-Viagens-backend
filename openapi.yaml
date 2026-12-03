@@ -545,7 +545,8 @@ paths:
   /api/v1/itineraries/{id}/ai-suggestions/:
     post:
       operationId: itineraries_ai_suggestions_create
-      summary: Sugestões de personalização com IA (não altera o roteiro)
+      summary: Sugestões de personalização com IA (não altera o roteiro; `action`
+        é aplicada pelo usuário)
       parameters:
       - in: path
         name: id
@@ -724,6 +725,25 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/offers/{id}/:
+    delete:
+      operationId: offers_destroy
+      summary: Excluir passagem informada
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+        '409':
+          description: No response body
   /api/v1/offers/{id}/deals/:
     post:
       operationId: offers_deals_create
@@ -746,6 +766,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PriceComparison'
+          description: ''
+  /api/v1/offers/{id}/flight-options/:
+    post:
+      operationId: offers_flight_options_create
+      description: Consulta os vendedores do voo escolhido (uma consulta, cache de
+        30 min). Entra na cota `deals`.
+      summary: Onde comprar um voo
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlightOptions'
           description: ''
   /api/v1/routes/:
     get:
@@ -1134,6 +1177,39 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/trips/{trip_pk}/bus-offers/:
+    post:
+      operationId: trips_bus_offers_create
+      summary: Registrar passagem de ônibus encontrada
+      parameters:
+      - in: path
+        name: trip_pk
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualBusOfferRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ManualBusOfferRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ManualBusOfferRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+          description: ''
   /api/v1/trips/{trip_pk}/itineraries/:
     get:
       operationId: trips_itineraries_list
@@ -1272,6 +1348,49 @@ components:
         * `pousada` - Pousada
         * `hostel` - Hostel
         * `apartment` - Apartamento / casa
+    AiAction:
+      type: object
+      description: Mudança que a interface pode aplicar, após confirmação, pelos endpoints
+        de edição do roteiro.
+      properties:
+        kind:
+          $ref: '#/components/schemas/AiActionKindEnum'
+        item_id:
+          type: integer
+          nullable: true
+        offer_id:
+          type: integer
+          nullable: true
+        day_id:
+          type: integer
+          nullable: true
+        start_time:
+          type: string
+          nullable: true
+        end_time:
+          type: string
+          nullable: true
+        description:
+          type: string
+          description: Texto da confirmação, montado pelo servidor.
+      required:
+      - day_id
+      - description
+      - end_time
+      - item_id
+      - kind
+      - offer_id
+      - start_time
+    AiActionKindEnum:
+      enum:
+      - reschedule
+      - remove
+      - add
+      type: string
+      description: |-
+        * `reschedule` - reschedule
+        * `remove` - remove
+        * `add` - add
     AiRequestRequest:
       type: object
       properties:
@@ -1317,7 +1436,12 @@ components:
           type: string
         reason:
           type: string
+        action:
+          allOf:
+          - $ref: '#/components/schemas/AiAction'
+          nullable: true
       required:
+      - action
       - day
       - item_id
       - reason
@@ -1571,6 +1695,48 @@ components:
       - id
       - origin
       - start_date
+    FlightOption:
+      type: object
+      properties:
+        seller:
+          type: string
+          description: 'Quem vende: companhia ou agência.'
+        is_airline:
+          type: boolean
+        title:
+          type: string
+          description: Nome da tarifa, quando informado.
+        total_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          nullable: true
+          description: Total para os passageiros consultados.
+        url:
+          type: string
+          description: Link temporário (30 min) que abre o vendedor com o voo escolhido.
+      required:
+      - is_airline
+      - seller
+      - title
+      - total_price
+      - url
+    FlightOptions:
+      type: object
+      properties:
+        retrieved_at:
+          type: string
+          format: date-time
+        passengers:
+          type: integer
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/FlightOption'
+      required:
+      - options
+      - passengers
+      - retrieved_at
     GoogleConnectRequest:
       type: object
       properties:
@@ -1908,6 +2074,39 @@ components:
       required:
       - password
       - username
+    ManualBusOfferRequest:
+      type: object
+      properties:
+        direction:
+          $ref: '#/components/schemas/DirectionEnum'
+        company:
+          type: string
+          minLength: 1
+          maxLength: 120
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          description: Preço por pessoa, em reais.
+        departure_at:
+          type: string
+          format: date-time
+          nullable: true
+        arrival_at:
+          type: string
+          format: date-time
+          nullable: true
+        booking_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+      required:
+      - company
+      - direction
+      - price
     Nonce:
       type: object
       properties:
@@ -2080,6 +2279,14 @@ components:
           readOnly: true
           description: 'Voos: avaliação do preço pelo Google Flights (low, typical,
             high), se informada.'
+        has_booking_options:
+          type: boolean
+          readOnly: true
+          description: 'Voos: dá para consultar vendedores e link direto.'
+        is_manual:
+          type: boolean
+          readOnly: true
+          description: Informada pelo próprio usuário (pode ser excluída).
         category:
           $ref: '#/components/schemas/OfferCategoryEnum'
         kind:
@@ -2214,6 +2421,7 @@ components:
       - departure_local
       - estimated_total
       - flight_numbers
+      - has_booking_options
       - highlights
       - id
       - image_credit
@@ -2221,6 +2429,7 @@ components:
       - image_url
       - images
       - is_affiliate
+      - is_manual
       - is_stale
       - kind
       - price_level

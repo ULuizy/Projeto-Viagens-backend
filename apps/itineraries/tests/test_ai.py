@@ -96,3 +96,19 @@ class AiSuggestionsTests(APITestBase):
 
     def test_message_is_limited(self):
         self.assertEqual(self.client.post(self.url, {"message": "x" * 501}, format="json").status_code, 400)
+
+    def test_actions_are_validated_and_described_by_the_server(self):
+        item = ItineraryItem.objects.select_related("offer", "day").first()
+        raw = {"summary": "", "suggestions": [
+            {"type": "timing", "title": "a", "action": {"kind": "reschedule", "item_id": item.id, "start": "07:15"}},
+            {"type": "tip", "title": "b", "action": {"kind": "remove", "item_id": item.id}},
+            {"type": "tip", "title": "c", "action": {"kind": "add", "offer_id": 999999, "day": 1}},
+            {"type": "tip", "title": "d", "action": {"kind": "reschedule", "item_id": item.id, "start": "99:99"}},
+        ]}
+        with mock.patch(OPENAI, return_value=completion(raw)):
+            suggestions = self.client.post(self.url, {}, format="json").json()["suggestions"]
+        move, remove, invented, bad_time = [s["action"] for s in suggestions]
+        self.assertEqual((move["start_time"], move["item_id"]), ("07:15", item.id))
+        self.assertIn(item.offer.title, remove["description"])
+        self.assertIsNone(invented)
+        self.assertIsNone(bad_time)

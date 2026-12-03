@@ -120,7 +120,7 @@ class ItineraryViewSet(
         return Response(ItineraryItemSerializer(item, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(
-        summary="Sugestões de personalização com IA (não altera o roteiro)",
+        summary="Sugestões de personalização com IA (não altera o roteiro; `action` é aplicada pelo usuário)",
         request=AiRequestSerializer,
         responses={200: AiResponseSerializer, 502: None, 503: None},
     )

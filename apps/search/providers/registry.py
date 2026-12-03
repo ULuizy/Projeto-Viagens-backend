@@ -24,6 +24,7 @@ def get_providers():
       (ex.: Google Places) cobre, para não duplicar os mesmos lugares.
     - Os de demonstração só entram para serviços que nenhum provedor real ativo cobre,
       assim os dados fictícios deixam de aparecer à medida que as integrações são ativadas.
+    - Com alguma fonte real ativa, a demonstração dos serviços em HIDE_DEMO_WHEN_REAL (ônibus) também sai.
     """
     configured = [p for p in _load(tuple(settings.SEARCH_PROVIDERS)) if p.is_demo or p.is_configured()]
     active = {p.name for p in configured}
@@ -31,6 +32,8 @@ def get_providers():
     primary = {s for p in configured if not p.is_demo and not p.is_fallback for s in p.services}
     configured = [p for p in configured if not (p.is_fallback and set(p.services) & primary)]
     covered = {s for p in configured if not p.is_demo for s in p.services}
+    if covered:  # há dados reais: estes serviços não completam a pesquisa com ofertas fictícias
+        covered |= set(settings.HIDE_DEMO_WHEN_REAL)
     return [p for p in configured if not (p.is_demo and set(p.services) & covered)]
 
 

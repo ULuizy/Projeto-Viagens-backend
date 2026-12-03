@@ -5,8 +5,8 @@ from rest_framework import serializers
 from apps.affiliates import services as affiliates
 
 from .models import Offer, SearchJob
-from .selectors import HIGHLIGHT_CRITERIA, SORT_OPTIONS
-from .services import hotels, photos
+from .selectors import HIGHLIGHT_CRITERIA, SORT_OPTIONS, job_offers
+from .services import hotels, manual, photos
 
 
 class BookingLinkSerializer(serializers.Serializer):
@@ -42,6 +42,40 @@ class PriceComparisonSerializer(serializers.Serializer):
     booking_links = BookingLinkSerializer(many=True)
 
 
+class FlightOptionSerializer(serializers.Serializer):
+    seller = serializers.CharField(help_text="Quem vende: companhia ou agência.")
+    is_airline = serializers.BooleanField()
+    title = serializers.CharField(allow_blank=True, help_text="Nome da tarifa, quando informado.")
+    total_price = serializers.DecimalField(max_digits=12, decimal_places=2, allow_null=True, help_text="Total para os passageiros consultados.")
+    url = serializers.CharField(help_text="Link temporário (30 min) que abre o vendedor com o voo escolhido.")
+
+
+class FlightOptionsSerializer(serializers.Serializer):
+    retrieved_at = serializers.DateTimeField()
+    passengers = serializers.IntegerField()
+    options = FlightOptionSerializer(many=True)
+
+
+class ManualBusOfferSerializer(serializers.Serializer):
+    direction = serializers.ChoiceField(choices=Offer.Direction.choices)
+    company = serializers.CharField(max_length=120)
+    price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, help_text="Preço por pessoa, em reais.")
+    departure_at = serializers.DateTimeField(required=False, allow_null=True)
+    arrival_at = serializers.DateTimeField(required=False, allow_null=True)
+    booking_url = serializers.URLField(required=False, allow_blank=True, max_length=500)
+
+    def validate_booking_url(self, value):
+        if value and not value.lower().startswith("https://"):
+            raise serializers.ValidationError("Use um endereço que comece com https://.")
+        return value
+
+    def validate(self, attrs):
+        departure, arrival = attrs.get("departure_at"), attrs.get("arrival_at")
+        if departure and arrival and arrival <= departure:
+            raise serializers.ValidationError({"arrival_at": "A chegada deve ser depois da partida."})
+        return attrs
+
+
 class OfferSerializer(serializers.ModelSerializer):
     """Oferta padronizada. `data_kind` distingue preço real, estimativa e demonstração."""
 
@@ -70,6 +104,8 @@ class OfferSerializer(serializers.ModelSerializer):
     stay_total = serializers.SerializerMethodField(help_text="Hospedagens: menor total da estadia, quando informado.")
     booking_links = serializers.SerializerMethodField(help_text="Hospedagens: botões de reserva de parceiros de afiliados.")
     price_level = serializers.SerializerMethodField(help_text="Voos: avaliação do preço pelo Google Flights (low, typical, high), se informada.")
+    has_booking_options = serializers.SerializerMethodField(help_text="Voos: dá para consultar vendedores e link direto.")
+    is_manual = serializers.SerializerMethodField(help_text="Informada pelo próprio usuário (pode ser excluída).")
 
     class Meta:
         model = Offer
@@ -130,6 +166,12 @@ class OfferSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         return BookingLinkSerializer(affiliates.booking_links(offer, getattr(request, "user", None), request), many=True).data
 
+    def get_has_booking_options(self, offer) -> bool:
+        return bool(offer.extra.get("booking"))
+
+    def get_is_manual(self, offer) -> bool:
+        return offer.provider == manual.PROVIDER
+
     def get_price_level(self, offer) -> str:
         return offer.extra.get("price_level", "")
 
@@ -173,7 +215,7 @@ class SearchJobSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_category_counts(self, job) -> dict[str, int]:
-        counts = dict(job.offers.values_list("category").order_by().annotate(n=Count("id")))
+        counts = dict(job_offers(job).values_list("category").order_by().annotate(n=Count("id")))
         return {category: counts.get(category, 0) for category in Offer.Category.values}
 
     def get_has_more_accommodations(self, job) -> bool:

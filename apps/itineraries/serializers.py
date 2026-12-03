@@ -138,12 +138,25 @@ class AiRequestSerializer(serializers.Serializer):
     )
 
 
+class AiActionSerializer(serializers.Serializer):
+    """Mudança que a interface pode aplicar, após confirmação, pelos endpoints de edição do roteiro."""
+
+    kind = serializers.ChoiceField(choices=["reschedule", "remove", "add"])
+    item_id = serializers.IntegerField(allow_null=True)
+    offer_id = serializers.IntegerField(allow_null=True)
+    day_id = serializers.IntegerField(allow_null=True)
+    start_time = serializers.CharField(allow_null=True)
+    end_time = serializers.CharField(allow_null=True)
+    description = serializers.CharField(help_text="Texto da confirmação, montado pelo servidor.")
+
+
 class AiSuggestionSerializer(serializers.Serializer):
     type = serializers.ChoiceField(choices=["reorder", "timing", "budget", "add_idea", "tip"])
     day = serializers.IntegerField(allow_null=True, help_text="Número do dia a que se refere, se houver.")
     item_id = serializers.IntegerField(allow_null=True, help_text="Item do roteiro a que se refere, se houver.")
     title = serializers.CharField()
     reason = serializers.CharField()
+    action = AiActionSerializer(allow_null=True)
 
 
 class AiResponseSerializer(serializers.Serializer):

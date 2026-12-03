@@ -1,10 +1,11 @@
-from django.http import Http404, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import APIException, NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.reverse import reverse
 from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
@@ -16,6 +17,8 @@ from .models import Offer, SearchJob
 from .providers.base import ProviderError
 from .selectors import HIGHLIGHT_CRITERIA, compare_offers
 from .serializers import (
+    FlightOptionsSerializer,
+    ManualBusOfferSerializer,
     OfferFilterSerializer,
     OfferListSerializer,
     OfferSerializer,
@@ -25,7 +28,7 @@ from .serializers import (
     RouteSerializer,
     SearchRequestSerializer,
 )
-from .services import hotels, photos, routing
+from .services import flights, hotels, manual, photos, routing
 from .services.search_jobs import request_search
 
 
@@ -148,6 +151,77 @@ class OfferDealsView(APIView):
             "retrieved_at": retrieved_at, "deals": deals,
             "booking_links": affiliates.booking_links(offer, request.user, request),
         }).data)
+
+
+@extend_schema(tags=["search"])
+class FlightOptionsView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "deals"
+
+    @extend_schema(
+        summary="Onde comprar um voo", request=None, responses=FlightOptionsSerializer,
+        description="Consulta os vendedores do voo escolhido (uma consulta, cache de 30 min). Entra na cota `deals`.",
+    )
+    def post(self, request, pk):
+        offer = get_object_or_404(Offer.objects.select_related("trip"), pk=pk, trip__user=request.user)
+        try:
+            result = flights.booking_options(offer, request.user)
+        except flights.Unavailable:
+            raise NotFound("Esta oferta não tem opções de compra.") from None
+        except ProviderError:
+            raise SourceFailed("Não foi possível obter as opções de compra. Pesquise a viagem novamente.") from None
+        path = reverse("flight-book", args=[offer.pk], request=request)
+        options = [{**o, "url": f"{path}?t={o['token']}"} for o in result["options"]]
+        return Response(FlightOptionsSerializer({**result, "options": options}).data)
+
+
+@extend_schema(tags=["search"], exclude=True)
+class FlightBookView(APIView):
+    """Abre o vendedor do voo. Público, mas só com link assinado e temporário."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "photo"
+
+    def get(self, request, pk):
+        page = flights.redirect_page(pk, request.query_params.get("t", ""))
+        if page is None:
+            response = HttpResponse("Este link venceu. Volte ao TripRoteiro e consulte as opções de compra de novo.",
+                                    status=410, content_type="text/plain; charset=utf-8")
+        else:
+            response = HttpResponse(page)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+@extend_schema(tags=["search"])
+class ManualBusOfferView(APIView):
+    @extend_schema(summary="Registrar passagem de ônibus encontrada", request=ManualBusOfferSerializer, responses={201: OfferSerializer})
+    def post(self, request, trip_pk):
+        trip = get_object_or_404(Trip, pk=trip_pk, user=request.user)
+        payload = ManualBusOfferSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        offer = manual.create_bus_offer(trip, payload.validated_data)
+        return Response(OfferSerializer(offer, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+
+class OfferInUse(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "offer_in_use"
+    default_detail = "Esta passagem está em um roteiro. Remova-a do roteiro antes de excluir."
+
+
+@extend_schema(tags=["search"])
+class ManualOfferDetailView(APIView):
+    @extend_schema(summary="Excluir passagem informada", responses={204: None, 409: None})
+    def delete(self, request, pk):
+        offer = get_object_or_404(Offer, pk=pk, trip__user=request.user, provider=manual.PROVIDER)
+        try:
+            manual.delete_offer(offer)
+        except manual.InUse:
+            raise OfferInUse from None
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @extend_schema(tags=["search"], exclude=True)

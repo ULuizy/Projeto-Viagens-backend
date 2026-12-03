@@ -8,6 +8,8 @@ OpenAPI/Swagger. A interface fica no projeto separado [`travel-frontend`](../tra
 > (OpenStreetMap, Google Places, SerpApi) substitui a demonstração do seu serviço. Rotas, fotos, cotas
 > e termos dos fornecedores: [Integrações](#integrações-e-provedores).
 
+Modelo de negócios, custos e metas: [MODELO_DE_NEGOCIOS.md](MODELO_DE_NEGOCIOS.md).
+
 ## Tecnologias
 
 Python 3.12+ (testado com 3.13/3.14) · Django 6.1 · DRF 3.18 · SimpleJWT · drf-spectacular · django-cors-headers ·
@@ -101,12 +103,16 @@ O frontend gera os tipos TypeScript a partir desse schema, então mudanças no c
 | GET/POST | `/api/v1/trips/{id}/itineraries/` | Listar / criar roteiro (`generate: true` = automático) |
 | GET/PATCH/DELETE | `/api/v1/itineraries/{id}/` | Roteiro com dias, itens, `summary` e `alerts` / renomear / excluir |
 | POST | `/api/v1/itineraries/{id}/items/` | Adicionar oferta a um dia |
-| POST | `/api/v1/itineraries/{id}/ai-suggestions/` | Sugestões da IA (OpenAI) para personalizar o roteiro (`message` opcional). **Não altera o roteiro.** 503 sem `OPENAI_API_KEY`, 502 se a OpenAI falhar; limite `ai` (10/hora por usuário) |
+| POST | `/api/v1/itineraries/{id}/ai-suggestions/` | Sugestões da IA (OpenAI) para personalizar o roteiro (`message` opcional). **Não altera o roteiro**; sugestões podem trazer uma `action` que o usuário aplica. 503 sem `OPENAI_API_KEY`, 502 se a OpenAI falhar; limite `ai` (10/hora por usuário) |
 | PATCH/DELETE | `/api/v1/itinerary-items/{id}/` | Editar (dia, horários, quantidade, notas) / remover |
 | GET/POST | `/api/v1/favorites/` | Favoritos do usuário / favoritar oferta (`{"offer": id}`, idempotente) |
 | GET | `/api/v1/favorites/ids/` | IDs das ofertas favoritadas (corações na interface) |
 | DELETE | `/api/v1/favorites/{offer_id}/` | Desfavoritar |
 | POST | `/api/v1/search/{id}/more/` | Carregar mais hospedagens (`has_more_accommodations`); 409 se já estiver carregando |
+| POST | `/api/v1/offers/{id}/flight-options/` | Vendedores e link direto de um voo (1 consulta, cache de 30 min, cota `deals`) |
+| GET | `/api/v1/offers/{id}/flight-book/?t=…` | Abre o vendedor (link assinado e temporário; 410 se venceu) |
+| POST | `/api/v1/trips/{id}/bus-offers/` | Registrar passagem de ônibus encontrada pelo usuário |
+| DELETE | `/api/v1/offers/{id}/` | Excluir passagem informada (409 se estiver em um roteiro) |
 | POST | `/api/v1/offers/{id}/deals/` | Comparar preços e links por site de uma hospedagem; 502 se a fonte falhar |
 | GET | `/api/v1/routes/` | Distância e tempo entre dois pontos (`mode=drive\|walk`; `estimated` = estimativa) |
 | GET | `/api/v1/offers/{id}/photo/?t=…` | Redireciona à foto do fornecedor (link assinado, público e limitado) |
@@ -401,7 +407,9 @@ ou se o Google a recusar, o mapa usa Leaflet com OpenStreetMap automaticamente. 
 `POST /api/v1/itineraries/{id}/ai-suggestions/` pede à OpenAI **sugestões** para o roteiro (reordenar, horários,
 orçamento, ideias novas e dicas). Regras de segurança do código (`apps/itineraries/services/ai.py`):
 
-- **Só sugere, nunca altera**: o usuário aplica o que quiser pelas telas de edição (confirmação explícita).
+- **A IA nunca altera sozinha.** Uma sugestão pode trazer `action` (`reschedule`, `remove` ou `add` de um passeio ou
+  restaurante já pesquisado). O servidor valida os ids e horários e escreve o texto da confirmação; a interface só aplica,
+  pelos endpoints de edição, depois que o usuário confirma.
 - A chave (`OPENAI_API_KEY`) fica só no backend; a chamada passa por `services/http.py` (timeout, retry, cota diária
   `openai` em `PROVIDER_DAILY_LIMITS` e log de consumo em `ProviderCall`) e por um limite próprio de **10/hora por usuário**.
 - Vai para a OpenAI só o roteiro e a viagem (destino, datas, viajantes, orçamento, interesses, itens). **Nada que
@@ -563,11 +571,12 @@ Pro com 5.000 buscas grátis/mês e US$ 32 por mil; Enterprise com 1.000 grátis
 | Busca | Categoria padrão | Variável |
 |---|---|---|
 | Restaurantes (e hospedagens, se o Google as atender) | Enterprise | `GOOGLE_PLACES_TIER` |
-| Atrações | **Pro** | `GOOGLE_PLACES_ATTRACTIONS_TIER` |
+| Atrações | Enterprise | `GOOGLE_PLACES_ATTRACTIONS_TIER` |
 
-Consequência: **atrações do Google vêm sem nota, horário de funcionamento e site** (o link abre o Google Maps; o roteiro
-não detecta conflito de horário nelas e o filtro de avaliação as exclui). Para voltar a trazer,
-`GOOGLE_PLACES_ATTRACTIONS_TIER=enterprise`.
+Atrações usam Enterprise para trazer **nota, horário de funcionamento e site**, usados no filtro de avaliação e nos
+conflitos de horário. Com `GOOGLE_PLACES_ATTRACTIONS_TIER=pro` fica mais barato (franquia grátis maior), sem esses campos.
+Restaurantes e atrações passam a dividir a franquia grátis do Enterprise. Se o seu `.env` define a variável como `pro`,
+troque.
 
 ### Fotos sob demanda
 
@@ -577,9 +586,16 @@ não detecta conflito de horário nelas e o filtro de avaliação as exclui). Pa
 
 ## Passagens aéreas (SerpApi)
 
-O provedor `serpapi_flights` consulta o Google Flights pela SerpApi e reúne as opções de todas as companhias retornadas para a rota e as datas pesquisadas, sem filtrar por empresa. Configure `SERPAPI_API_KEY` no `.env`, mantenha `serpapi_flights` em `SEARCH_PROVIDERS` e reinicie a API e o worker. A ida e a volta são pesquisadas separadamente, para um adulto; o total para mais viajantes é estimado e deve ser confirmado para todo o grupo no fornecedor. A disponibilidade depende da rota, data e resultados retornados pelo Google Flights.
+O provedor `serpapi_flights` consulta o Google Flights pela SerpApi e reúne as opções de todas as companhias retornadas para a rota e as datas pesquisadas, sem filtrar por empresa. Configure `SERPAPI_API_KEY` no `.env`, mantenha `serpapi_flights` em `SEARCH_PROVIDERS` e reinicie a API e o worker. A ida e a volta são pesquisadas separadamente, para o número de viajantes: o preço vem como **total do grupo** (`per_group`). Acima de 9 pessoas a consulta é para 1 adulto e o total é estimado. Se a quantidade de viajantes mudar, o roteiro avisa para pesquisar de novo. A disponibilidade depende da rota, data e resultados retornados pelo Google Flights.
 
-A SerpApi não emite passagens. Quando disponível, o link abre a pesquisa geral no Google Flights, e não necessariamente a oferta escolhida; preços e disponibilidade devem ser confirmados no fornecedor. Cada pesquisa pode consumir até duas chamadas, uma por trecho; se uma falhar, a fonte de voos é informada como indisponível. O limite diário padrão é de 50 chamadas no perfil de teste e 200 em produção; o cache é de 30 minutos (a SerpApi também não cobra consultas idênticas em até 1 hora). Sem credencial, o provedor de demonstração continua identificado como fictício. Consulte a [documentação da SerpApi](https://serpapi.com/google-flights-api) e os limites do seu plano.
+A SerpApi não emite passagens. Em cada voo, **Ver onde comprar** consulta os vendedores daquele voo ([booking options](https://serpapi.com/google-flights-booking-options), 1 chamada) e devolve preço e link direto. O Google entrega o link como um POST: o backend guarda o corpo no cache por 30 minutos e o link assinado abre uma página mínima que o reenvia pelo navegador. Opções com bilhetes separados não são listadas. O link geral do Google Flights continua como alternativa. Preços e disponibilidade devem ser confirmados no vendedor. Testado com a API real em 3 de dezembro de 2026 (GRU–SSA, 3 adultos): total do grupo e link para o site da companhia com o voo e os passageiros. Cada pesquisa pode consumir até duas chamadas, uma por trecho; se uma falhar, a fonte de voos é informada como indisponível. O limite diário padrão é de 50 chamadas no perfil de teste e 200 em produção; o cache é de 30 minutos (a SerpApi também não cobra consultas idênticas em até 1 hora). Sem credencial, o provedor de demonstração continua identificado como fictício. Consulte a [documentação da SerpApi](https://serpapi.com/google-flights-api) e os limites do seu plano.
+
+## Ônibus
+
+Não há fonte real sem contrato comercial. Com qualquer fonte real ativa, a demonstração de ônibus não roda
+(`HIDE_DEMO_WHEN_REAL=bus`; use `none` para mostrar). O usuário consulta um site de passagens e registra a que encontrou
+(`POST /trips/{id}/bus-offers/`): ela aparece em qualquer pesquisa da viagem, entra no roteiro e no orçamento e é
+rotulada "Informado por você" (`data_kind=estimate`).
 
 ## Hospedagens (SerpApi Google Hotels)
 
