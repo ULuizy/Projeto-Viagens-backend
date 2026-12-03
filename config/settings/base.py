@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "apps.favorites",
     "apps.notifications",
     "apps.affiliates",
+    "apps.billing",
 ]
 
 MIDDLEWARE = [
@@ -158,6 +159,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "30/minute",
         "user": "300/minute",
+        "billing": "60/hour",  # abrir pagamento, portal e confirmar retorno
         "email": "5/hour",  # envio de e-mails (nova senha, confirmação)
         "shared": "60/minute",  # roteiros compartilhados (público)
         "auth": "10/minute",  # login e cadastro (freia tentativas de senha)
@@ -221,6 +223,8 @@ SPECTACULAR_SETTINGS = {
         "PriceUnitEnum": "apps.search.models.Offer.PriceUnit",
         "DirectionEnum": "apps.search.models.Offer.Direction",
         "SearchStatusEnum": "apps.search.models.SearchJob.Status",
+        "PlanEnum": "apps.accounts.models.User.Plan",
+        "PaidPlanEnum": "apps.billing.serializers.PAID_PLAN_CHOICES",
     },
 }
 
@@ -295,6 +299,25 @@ PLAN_LIMITS = {
 PASS_DAYS = env_int("PASS_DAYS", 90)
 # Categorias que só são pesquisadas quando o usuário abre (sem gastar outra pesquisa). Vazio = tudo de uma vez.
 SEARCH_ON_DEMAND_CATEGORIES = env_list("SEARCH_ON_DEMAND_CATEGORIES", "restaurant,attraction")
+# Cobrança (Stripe). Em desenvolvimento use a área restrita (sandbox): chaves sk_test_. Chave de produção (sk_live_)
+# só é aceita com STRIPE_ALLOW_LIVE=True. Segredos só no ambiente.
+STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY")
+# Segredo(s) do webhook (whsec_...); dois separados por vírgula durante a troca.
+STRIPE_WEBHOOK_SECRETS = env_list("STRIPE_WEBHOOK_SECRET", "")
+STRIPE_ALLOW_LIVE = env_bool("STRIPE_ALLOW_LIVE", False)
+STRIPE_API_VERSION = env("STRIPE_API_VERSION", "2026-11-18.endive")
+STRIPE_API_URL = env("STRIPE_API_URL", "https://api.stripe.com")
+STRIPE_TIMEOUT = env_int("STRIPE_TIMEOUT", 20)
+# Moedas à venda; a primeira é a principal.
+BILLING_CURRENCIES = [c.lower() for c in env_list("BILLING_CURRENCIES", "brl,usd,eur")]
+# Preços em centavos por moeda: Passe (pagamento único) e Agência (por mês).
+PLAN_PRICES = {
+    "pass": _plan_limits("PASS_PRICES", "brl=2990,usd=599,eur=549"),
+    "agency": _plan_limits("AGENCY_PRICES", "brl=24900,usd=4900,eur=4500"),
+}
+BILLING_GRACE_DAYS = env_int("BILLING_GRACE_DAYS", 3)  # tolerância após o fim do período ou cobrança recusada
+BILLING_NATIVE_CHECKOUT = env_bool("BILLING_NATIVE_CHECKOUT", False)  # venda dentro do app: confira as regras das lojas
+
 # Depois de a fonte recusar a credencial (401/403), não a consulta de novo por este tempo (segundos).
 PROVIDER_AUTH_BLOCK_SECONDS = env_int("PROVIDER_AUTH_BLOCK_SECONDS", 600)
 OSM_CONTACT = env("OSM_CONTACT")  # e-mail ou URL do responsável: exigido pela política do Nominatim (User-Agent)

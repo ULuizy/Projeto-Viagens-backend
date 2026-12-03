@@ -17,10 +17,10 @@ class AccountAdmin(UserAdmin):
     list_filter = ("plan", *UserAdmin.list_filter)
     fieldsets = (
         UserAdmin.fieldsets[0],
-        ("Plano", {"fields": ("plan", "plan_started_at", "plan_expires_at", "plan_usage")}),
+        ("Plano", {"fields": ("plan", "plan_source", "plan_started_at", "plan_expires_at", "plan_usage")}),
         *UserAdmin.fieldsets[1:],
     )
-    readonly_fields = ("plan_usage",)
+    readonly_fields = ("plan_source", "plan_usage")
 
     def save_model(self, request, obj, form, change):
         apply_plan_dates(obj, form.changed_data)

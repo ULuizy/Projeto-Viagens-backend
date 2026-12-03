@@ -11,6 +11,8 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.billing import services as billing
+
 from . import avatars, emails, google, services, tasks
 from .serializers import (
     AuthResponseSerializer,
@@ -184,6 +186,7 @@ class MeView(APIView):
         description="Exclui a conta e todos os dados do usuário (LGPD; exigido pelas lojas de apps).",
     )
     def delete(self, request):
+        billing.cancel_everything(request.user)  # falhou no Stripe: a conta fica, para ninguém seguir sendo cobrado
         services.revoke_refresh(services.get_refresh_token(request, check_origin=False))
         request.user.delete()
         response = Response(status=status.HTTP_204_NO_CONTENT)

@@ -3,6 +3,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.affiliates import services as affiliates
+from apps.billing.serializers import BillingInfoSerializer
 
 from .models import Offer, SearchJob
 from .selectors import HIGHLIGHT_CRITERIA, SORT_OPTIONS, job_offers
@@ -68,6 +69,7 @@ class PlansSerializer(serializers.Serializer):
     agency = PlanLimitsSerializer()
     pass_days = serializers.IntegerField()
     email_verification_required = serializers.BooleanField()
+    billing = BillingInfoSerializer()
 
 
 class PlanUsageSerializer(serializers.Serializer):

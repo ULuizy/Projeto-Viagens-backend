@@ -21,7 +21,6 @@ O foco inicial é um MVP funcional, simples, modular e escalável. Priorizar via
 
 ### Futuro (não implementar no MVP)
 - OpenAI API: chat livre do assistente de viagens (a personalização do roteiro por sugestões já existe; veja §6).
-- Stripe: assinaturas e pagamentos de recursos premium.
 - Programas de afiliados, parcerias e publicidade identificada.
 
 ## 3. Organização
@@ -183,23 +182,45 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
 - **Afiliados:** `BaseProvider.affiliate_url()` e `affiliate = True`; a API expõe `is_affiliate` e a interface
   identifica o link de parceiro.
 - **Preparado para o assistente de IA:** `fetch_items()`, `get_route()`, `compare_offers()` e os serviços de
-  roteiro funcionam sem HTTP/`SearchJob`. O chat livre de IA e o Stripe continuam fora do escopo atual.
+  roteiro funcionam sem HTTP/`SearchJob`. O chat livre de IA continua fora do escopo atual.
 
 ## 8. Monetização e evolução
 
 Preparar a arquitetura para evolução sem implementar módulos vazios ou integrações prematuras:
 - Afiliados: links de reserva e indicação comercial transparente.
-- Stripe: planos premium e assinaturas; processamento e webhooks seguros no backend futuramente.
+- Stripe: implementado (veja **Cobrança** abaixo).
 - OpenAI API: a personalização do roteiro por sugestões já existe (a IA só sugere; a interface aplica uma sugestão após confirmação). Um chat contextual ou um assistente que altere roteiros deve consultar os serviços já existentes, usar dados reais e solicitar confirmação antes de alterar. Chaves e chamadas de IA apenas no backend.
 
 **Planos:** `User.plan` (`free`, `pass`, `agency`) é definido **no admin** (lista de usuários ou ficha, com validade e uso);
-não há cobrança no app. Cotas em `PLAN_LIMITS` (`services/usage.py`): `search`, `deals` (comparações e páginas extras) e
+ou liberado pelo pagamento no Stripe. Cotas em `PLAN_LIMITS` (`services/usage.py`): `search`, `deals` (comparações e páginas extras) e
 `ai`. Padrão: gratuito 3/3/2 por mês; Passe 10/15/20 em `PASS_DAYS` (90); Agência 80/80/80 por mês. Plano vencido volta ao
 gratuito; equipe não tem limite; falha total devolve a cota. Limites por conta, somando todas as viagens. Publicados em
-`GET /api/v1/plans/` (e `/plans/me/`). A venda dos planos pagos e o PDF ainda não existem. A tela `/planos`, os termos,
+`GET /api/v1/plans/` (e `/plans/me/`). O PDF ainda não existe. A tela `/planos`, os termos,
 `MODELO_DE_NEGOCIOS.md` e o backend precisam dizer a mesma coisa; o que não existe aparece como "em desenvolvimento".
 A tela `/planos` deixa **sempre claro o que o gratuito e cada plano pago acessam** (tabela `planComparison`) e que os
 limites são **por conta**. Toda mudança de recurso, limite ou plano atualiza essa tabela.
+
+**Cobrança (Stripe, `apps/billing`):** Checkout hospedado (Passe = pagamento único; Agência = assinatura mensal), portal
+do cliente e webhooks. Real (BRL) é a moeda principal; dólar e euro opcionais (`BILLING_CURRENCIES`, preços em
+`PASS_PRICES`/`AGENCY_PRICES`, sem conversão automática). Regras a manter:
+- chaves só no backend; desenvolvimento na área restrita (sandbox); chave `sk_live_` exige `STRIPE_ALLOW_LIVE=True`;
+- acesso só é liberado com o que o Stripe confirma (webhook com assinatura verificada sobre o corpo cru, ou consulta da
+  sessão), nunca pelo retorno do navegador; eventos processados uma vez e sem depender de ordem;
+- chamadas por `services/http.py` com `Idempotency-Key` e `Stripe-Version` fixa; não logar mensagens, chaves nem dados de pagamento;
+- plano pago é controlado pelo Stripe (`plan_source=stripe`); plano dado no admin não é retirado por eventos de cancelamento;
+- excluir a conta cancela a assinatura antes (falha no Stripe impede a exclusão); registros de pagamento ficam, sem vínculo;
+- compra e portal só no site (`BILLING_NATIVE_CHECKOUT=False`): conferir as regras das lojas antes de vender no app;
+- conferir a documentação do Stripe antes de mudar a integração; testes sempre com o Stripe simulado.
+
+**Regiões e idiomas (frontend, `app/i18n/`):** o ícone de localização do topo escolhe a região: Brasil (português, R$),
+Estados Unidos (inglês, US$) e Europa (espanhol, €). Novas regiões entram em `REGIONS`, para a expansão internacional.
+A região muda o idioma e a **moeda dos planos** (não há conversão; sem preço na moeda, cobra em real); preços de viagem
+continuam em reais. Regras:
+- **leve no servidor, sempre:** a tradução acontece só no navegador/app; o servidor gera as páginas em português, sem API
+  de tradução nem chamadas extras, e o dicionário só é baixado por quem usa outro idioma;
+- todo texto de interface usa `t('Texto em português')` (o português é a chave) e é acrescentado a `en.ts` e `es.ts`
+  (há teste); constantes criadas uma única vez usam getters;
+- continuam em português: termos, privacidade e textos vindos da API (erros, notificações, e-mails, fornecedores).
 
 **Categorias sob demanda:** restaurantes e passeios (`SEARCH_ON_DEMAND_CATEGORIES`) só são buscados quando o usuário abre
 ou gera o roteiro (`POST /search/{id}/categories/`), dentro da mesma pesquisa e sem gastar cota; viagem editada exige
@@ -220,4 +241,4 @@ pesquisa nova (409 `trip_changed`).
 
 ## 11. Critérios de conclusão
 
-O usuário consegue se cadastrar, criar uma viagem, pesquisar e comparar opções, montar e editar um roteiro diário, visualizar custos e orçamento, salvar o roteiro e acessar links de reserva disponíveis. Pesquisas sem provedores reais configurados devem estar claramente identificadas como demonstração. Ambos os projetos devem executar localmente conforme seus READMEs, com testes essenciais e documentação da API funcionando. O chat livre de IA e o Stripe ficam para uma fase futura.
+O usuário consegue se cadastrar, criar uma viagem, pesquisar e comparar opções, montar e editar um roteiro diário, visualizar custos e orçamento, salvar o roteiro e acessar links de reserva disponíveis. Pesquisas sem provedores reais configurados devem estar claramente identificadas como demonstração. Ambos os projetos devem executar localmente conforme seus READMEs, com testes essenciais e documentação da API funcionando. O chat livre de IA fica para uma fase futura.

@@ -15,8 +15,13 @@ class User(AbstractUser):
         PASS = "pass", "Passe Viagem"
         AGENCY = "agency", "Agência"
 
-    # Definido no admin enquanto não há cobrança no app.
+    class PlanSource(models.TextChoices):
+        ADMIN = "admin", "Definido no admin"
+        STRIPE = "stripe", "Pago pelo Stripe"
+
+    # Quem paga pelo Stripe tem o plano controlado pelos eventos dele; o admin pode conceder à mão.
     plan = models.CharField("plano", max_length=10, choices=Plan.choices, default=Plan.FREE)
+    plan_source = models.CharField("origem do plano", max_length=10, choices=PlanSource.choices, default=PlanSource.ADMIN, editable=False)
     plan_started_at = models.DateTimeField("plano desde", null=True, blank=True, help_text="Em branco: agora.")
     plan_expires_at = models.DateTimeField(
         "plano válido até", null=True, blank=True, help_text="Em branco: o Passe vence sozinho; a Agência não vence.",

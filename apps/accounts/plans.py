@@ -9,6 +9,8 @@ from .models import User
 def apply_plan_dates(user, changed):
     """Completa as datas quando o plano é alterado no admin, sem sobrescrever o que foi digitado junto."""
     new_plan = "plan" in changed
+    if {"plan", "plan_started_at", "plan_expires_at"} & set(changed):
+        user.plan_source = User.PlanSource.ADMIN
     if user.plan == User.Plan.FREE:
         user.plan_started_at = user.plan_expires_at = None
         return

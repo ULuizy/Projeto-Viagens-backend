@@ -13,6 +13,8 @@ from apps.trips.models import Trip
 
 from apps.affiliates import services as affiliates
 
+from apps.billing import services as billing
+
 from .models import Offer, SearchJob
 from .providers.base import ProviderError
 from .selectors import HIGHLIGHT_CRITERIA, compare_offers
@@ -84,14 +86,14 @@ class SearchJobView(APIView):
 
 @extend_schema(tags=["plans"])
 class PlansView(APIView):
-    """Público: limites de cada plano. Não há cobrança no app; o plano é definido no admin."""
+    """Público: limites e preços de cada plano."""
 
     authentication_classes = []
     permission_classes = [AllowAny]
 
     @extend_schema(summary="Limites de cada plano", responses=PlansSerializer)
     def get(self, request):
-        response = Response(PlansSerializer(usage.public_plans()).data)
+        response = Response(PlansSerializer({**usage.public_plans(), "billing": billing.public_info()}).data)
         response["Cache-Control"] = "public, max-age=300"
         return response
 

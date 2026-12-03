@@ -16,7 +16,7 @@ somar custos e combinar o roteiro.
 |---|---|---|
 | Grátis (aquisição) | R$ 0: 3 pesquisas e 3 comparações por mês, 2 pedidos à IA (**implementado**) | nada |
 | **Passe Viagem** | R$ 29,90, 90 dias, por conta (vale para qualquer viagem): 10 pesquisas, 15 comparações, "onde comprar" ou páginas extras, 20 pedidos à IA, PDF do roteiro | PDF e pagamento (cotas prontas; atribuição no admin) |
-| **Plano Agência** | R$ 249/mês: 80 pesquisas, roteiro em PDF com a marca da agência para enviar ao cliente 80 comparações e 80 pedidos à IA; falta PDF e cobrança |
+| **Plano Agência** | R$ 249/mês: 80 pesquisas, roteiro em PDF com a marca da agência para enviar ao cliente 80 comparações e 80 pedidos à IA; falta PDF (cobrança pronta) |
 | Afiliados | comissão do parceiro (Hoteis.com já integrada) | cadastrar links; novos programas |
 | Premium anual | R$ 119,90/ano | só depois que muita gente comprar mais de um passe |
 
@@ -27,8 +27,9 @@ fornecedores (Google e SerpApi) se o uso por agências e a exportação em PDF s
 ## O que está implementado
 
 Cotas mensais do gratuito (3 pesquisas, 3 comparações com páginas extras, 2 pedidos à IA), cotas do Passe e da Agência,
-plano definido no admin, devolução da cota em falha e restaurantes/passeios buscados só quando abertos. Falta a cobrança e o
-PDF: dá para vender manualmente (receber por fora e mudar o plano no admin), depois de revisar termos e questões fiscais.
+plano definido no admin ou pago pelo Stripe (BRL; USD US$ 5,99/49 e EUR € 5,49/45 sugeridos), devolução da cota em falha e restaurantes/passeios buscados só quando abertos. Falta o
+PDF. A cobrança está pronta na área restrita do Stripe; antes de vender de verdade, revise termos e questões fiscais e
+considere as taxas do Stripe na receita líquida (os valores abaixo supõem taxas de loja, e não as do Stripe).
 
 Pior caso por usuário gratuito: cerca de R$ 3 por mês. Quem não abre restaurantes e passeios custa menos por pesquisa
 (as 2 buscas do Google, cerca de R$ 0,39, e parte das fotos deixam de ser feitas). Os cenários abaixo não contam essa economia.

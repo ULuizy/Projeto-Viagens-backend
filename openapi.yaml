@@ -469,6 +469,109 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
           description: ''
+  /api/v1/billing/:
+    get:
+      operationId: billing_retrieve
+      summary: Minha assinatura, pagamentos e preços
+      tags:
+      - billing
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingOverview'
+          description: ''
+  /api/v1/billing/checkout/:
+    post:
+      operationId: billing_checkout_create
+      summary: Abrir a página de pagamento do Stripe
+      tags:
+      - billing
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Redirect'
+          description: ''
+        '403':
+          description: No response body
+        '409':
+          description: No response body
+        '502':
+          description: No response body
+        '503':
+          description: No response body
+  /api/v1/billing/confirm/:
+    post:
+      operationId: billing_confirm_create
+      summary: Confirmar o retorno do pagamento
+      tags:
+      - billing
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConfirmRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ConfirmRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
+  /api/v1/billing/portal/:
+    post:
+      operationId: billing_portal_create
+      summary: Abrir o portal do cliente (cartão, recibos, cancelamento)
+      tags:
+      - billing
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PortalRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PortalRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Redirect'
+          description: ''
   /api/v1/favorites/:
     get:
       operationId: favorites_list
@@ -920,8 +1023,7 @@ paths:
   /api/v1/plans/:
     get:
       operationId: plans_retrieve
-      description: 'Público: limites de cada plano. Não há cobrança no app; o plano
-        é definido no admin.'
+      description: 'Público: limites e preços de cada plano.'
       summary: Limites de cada plano
       tags:
       - plans
@@ -1704,6 +1806,67 @@ components:
           description: Foto JPEG, PNG ou WebP de até 5 MB (até 25 megapixels).
       required:
       - file
+    BillingInfo:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Há pagamento configurado.
+        test_mode:
+          type: boolean
+          description: 'Área restrita (sandbox): nenhum valor real é cobrado.'
+        currencies:
+          type: array
+          items:
+            type: string
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Price'
+      required:
+      - currencies
+      - enabled
+      - prices
+      - test_mode
+    BillingOverview:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Há pagamento configurado.
+        test_mode:
+          type: boolean
+          description: 'Área restrita (sandbox): nenhum valor real é cobrado.'
+        currencies:
+          type: array
+          items:
+            type: string
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Price'
+        can_buy_pass:
+          type: boolean
+        can_manage:
+          type: boolean
+          description: 'Tem cadastro no Stripe: pode abrir o portal.'
+        subscription:
+          allOf:
+          - $ref: '#/components/schemas/Subscription'
+          nullable: true
+        payments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+      required:
+      - can_buy_pass
+      - can_manage
+      - currencies
+      - enabled
+      - payments
+      - prices
+      - subscription
+      - test_mode
     BlankEnum:
       enum:
       - ''
@@ -1758,6 +1921,21 @@ components:
       description: |-
         * `total` - Total para o grupo
         * `per_person` - Por pessoa
+    CheckoutRequest:
+      type: object
+      properties:
+        language:
+          allOf:
+          - $ref: '#/components/schemas/LanguageEnum'
+          default: pt-BR
+        plan:
+          $ref: '#/components/schemas/PaidPlanEnum'
+        currency:
+          allOf:
+          - $ref: '#/components/schemas/CurrencyEnum'
+          default: brl
+      required:
+      - plan
     ComparedDeal:
       type: object
       properties:
@@ -1778,6 +1956,15 @@ components:
       - rate_per_night
       - source
       - url
+    ConfirmRequest:
+      type: object
+      properties:
+        session_id:
+          type: string
+          minLength: 1
+          maxLength: 255
+      required:
+      - session_id
     CostSummary:
       type: object
       properties:
@@ -1830,6 +2017,16 @@ components:
       - per_person
       - total
       - unknown_items
+    CurrencyEnum:
+      enum:
+      - brl
+      - usd
+      - eur
+      type: string
+      description: |-
+        * `brl` - brl
+        * `usd` - usd
+        * `eur` - eur
     DataKindEnum:
       enum:
       - real
@@ -2292,6 +2489,16 @@ components:
       required:
       - day
       - offer
+    LanguageEnum:
+      enum:
+      - pt-BR
+      - en
+      - es
+      type: string
+      description: |-
+        * `pt-BR` - pt-BR
+        * `en` - en
+        * `es` - es
     LevelEnum:
       enum:
       - info
@@ -2430,6 +2637,7 @@ components:
       - search_failed
       - booking_confirmed
       - booking_attention
+      - billing
       type: string
       description: |-
         * `search_completed` - Pesquisa concluída
@@ -2437,6 +2645,7 @@ components:
         * `search_failed` - Pesquisa falhou
         * `booking_confirmed` - Passagem confirmada
         * `booking_attention` - Passagem requer atenção
+        * `billing` - Pagamento
     NotificationList:
       type: object
       properties:
@@ -2975,6 +3184,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Trip'
+    PaidPlanEnum:
+      enum:
+      - pass
+      - agency
+      type: string
+      description: |-
+        * `pass` - Passe Viagem
+        * `agency` - Agência
     PasswordConfirmRequest:
       type: object
       properties:
@@ -3065,6 +3282,63 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/InterestsEnum'
+    Payment:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plan:
+          type: string
+          title: Plano
+          maxLength: 10
+        status:
+          $ref: '#/components/schemas/PaymentStatusEnum'
+        currency:
+          type: string
+          title: Moeda
+          maxLength: 3
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Pago em
+        access_ends_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Acesso até
+      required:
+      - amount
+      - created_at
+      - currency
+      - id
+      - plan
+    PaymentStatusEnum:
+      enum:
+      - pending
+      - paid
+      - failed
+      - expired
+      - refunded
+      - disputed
+      type: string
+      description: |-
+        * `pending` - Aguardando pagamento
+        * `paid` - Pago
+        * `failed` - Falhou
+        * `expired` - Expirado
+        * `refunded` - Reembolsado
+        * `disputed` - Contestado
     PendingCategoriesRequest:
       type: object
       properties:
@@ -3126,12 +3400,37 @@ components:
           type: integer
         email_verification_required:
           type: boolean
+        billing:
+          $ref: '#/components/schemas/BillingInfo'
       required:
       - agency
+      - billing
       - email_verification_required
       - free
       - pass_days
       - pass_plan
+    PortalRequest:
+      type: object
+      properties:
+        language:
+          allOf:
+          - $ref: '#/components/schemas/LanguageEnum'
+          default: pt-BR
+    Price:
+      type: object
+      properties:
+        plan:
+          $ref: '#/components/schemas/PaidPlanEnum'
+        currency:
+          type: string
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+      required:
+      - amount
+      - currency
+      - plan
     PriceComparison:
       type: object
       properties:
@@ -3199,6 +3498,14 @@ components:
         * `ok` - ok
         * `error` - error
         * `skipped` - skipped
+    Redirect:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+      required:
+      - url
     RefreshRequestRequest:
       type: object
       properties:
@@ -3481,6 +3788,32 @@ components:
       - total
       - travelers
       - unknown_items
+    Subscription:
+      type: object
+      properties:
+        plan:
+          type: string
+          title: Plano
+          maxLength: 10
+        status:
+          type: string
+          title: Situação no Stripe
+          maxLength: 30
+        currency:
+          type: string
+          title: Moeda
+          maxLength: 3
+        current_period_end:
+          type: string
+          format: date-time
+          nullable: true
+          title: Fim do período
+        cancel_at_period_end:
+          type: boolean
+          title: Cancela no fim do período
+      required:
+      - plan
+      - status
     TransportPreferenceEnum:
       enum:
       - any

@@ -119,7 +119,12 @@ O frontend gera os tipos TypeScript a partir desse schema, então mudanças no c
 | POST | `/api/v1/trips/{id}/bus-offers/` | Registrar passagem de ônibus encontrada pelo usuário |
 | DELETE | `/api/v1/offers/{id}/` | Excluir passagem informada (409 se estiver em um roteiro) |
 | POST | `/api/v1/offers/{id}/deals/` | Comparar preços e links por site de uma hospedagem; 502 se a fonte falhar |
-| GET | `/api/v1/plans/` | Limites de cada plano (público; usado pela tela de planos) |
+| GET | `/api/v1/plans/` | Limites e preços de cada plano (público; usado pela tela de planos) |
+| GET | `/api/v1/billing/` | Assinatura, pagamentos, preços e o que dá para comprar |
+| POST | `/api/v1/billing/checkout/` | `plan`, `currency`, `language` (`pt-BR`, `en`, `es`): endereço da página de pagamento do Stripe (403 no app, 409 se não puder comprar) |
+| POST | `/api/v1/billing/portal/` | Endereço do portal do cliente (cartão, recibos, cancelamento) |
+| POST | `/api/v1/billing/confirm/` | `session_id`: confirma no Stripe o retorno do pagamento |
+| POST | `/api/v1/billing/webhook/` | Eventos do Stripe (assinatura obrigatória) |
 | GET | `/api/v1/plans/me/` | Plano do usuário, validade e uso no período |
 | POST | `/api/v1/search/{id}/categories/` | Buscar categorias deixadas para depois (sem gastar cota; 409 se a viagem mudou) |
 | GET | `/api/v1/routes/` | Distância e tempo entre dois pontos (`mode=drive\|walk`; `estimated` = estimativa) |
@@ -450,7 +455,7 @@ ativo usa afiliado hoje (os de ônibus e a Booking, quando integrados, usarão).
 `services/search_jobs.fetch_items(provider, query, categories)` consulta um provedor (cache, retry, cota e log) **sem
 gravar nada e sem depender de viagem/`SearchJob`**; `services/routing.get_route()` calcula rotas; `compare_offers`,
 `start_search` e os serviços de roteiro já são funções de serviço. O assistente de IA atual (`services/ai.py`) só sugere;
-se um dia ele passar a alterar roteiros, deve chamar essas funções e pedir confirmação antes. O chat livre e o Stripe
+se um dia ele passar a alterar roteiros, deve chamar essas funções e pedir confirmação antes. O chat livre
 continuam **não implementados**.
 
 ### Como adicionar um novo fornecedor
@@ -543,6 +548,55 @@ EMAIL_VERIFICATION_REQUIRED=False
 - Limite de 5 envios por hora por IP (ou usuário, no reenvio).
 - `EMAIL_VERIFICATION_REQUIRED=True` bloqueia pesquisas (que custam API) até confirmar. Ligue só com o envio testado:
   contas antigas também precisarão confirmar (contas Google são confirmadas no próximo login).
+
+## Cobrança com o Stripe
+
+App `apps/billing`. Nenhum dado de cartão passa pelo TripRoteiro.
+
+### Configurar na área restrita (sandbox)
+
+1. No painel do Stripe, entre na **área restrita** e copie a **chave secreta** (`sk_test_...`) em Desenvolvedores → Chaves
+   de API. No `.env`: `STRIPE_SECRET_KEY=sk_test_...`.
+2. Receber eventos no computador, com a [Stripe CLI](https://docs.stripe.com/stripe-cli):
+   ```powershell
+   stripe login
+   stripe listen --forward-to localhost:8010/api/v1/billing/webhook/
+   ```
+   Copie o `whsec_...` mostrado para `STRIPE_WEBHOOK_SECRET`. Sem a CLI, crie um endpoint no painel apontando para a URL
+   pública da API (túnel) e use o segredo dele.
+3. Eventos a assinar no endpoint: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`,
+   `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`,
+   `customer.subscription.resumed`, `invoice.paid`, `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`,
+   `charge.dispute.closed`. Crie o endpoint com a versão de API `2026-11-18.endive` (a de `STRIPE_API_VERSION`).
+4. Painel → **Billing → Portal do cliente**: ative, permitindo cancelar (no fim do período), trocar o meio de pagamento e ver faturas.
+5. Painel → **Formas de pagamento**: ative cartão e, se disponível, Pix (assinatura usa Pix Automático) e boleto. O app não
+   fixa os meios: o Stripe mostra os ativos que servem para a moeda.
+6. `python manage.py migrate`, `python manage.py check_stripe`, reinicie a API e abra `/planos` no site.
+
+Cartão de teste: `4242 4242 4242 4242`, validade futura, qualquer CVC. Os demais estão na
+[documentação de testes](https://docs.stripe.com/testing).
+
+### Moedas e preços
+
+`BILLING_CURRENCIES=brl,usd,eur` (a primeira é a principal) e preços em centavos em `PASS_PRICES` e `AGENCY_PRICES`. Uma moeda
+sem preço não é vendida. **Não foi confirmado na documentação que uma conta Stripe do Brasil pode cobrar em USD ou EUR:**
+teste na área restrita e confirme com o suporte antes de produção; se não puder, use `BILLING_CURRENCIES=brl`.
+
+### Como o acesso é liberado
+
+- Passe: pagamento confirmado libera `PASS_DAYS` com cota nova. Só dá para comprar outro quando um limite acabar ou o prazo vencer.
+- Agência: vale até o fim do período + `BILLING_GRACE_DAYS` (3). Em atraso, a tolerância conta do início do período não pago.
+- Reembolso **total** ou contestação retiram o Passe (contestação vencida devolve). Para encerrar uma assinatura
+  reembolsada, **cancele-a também** no painel: o reembolso sozinho não cancela.
+- Reembolsos e cancelamentos são feitos no painel do Stripe; o admin do app só mostra (Cobrança → Pagamentos, Assinaturas,
+  Eventos). Plano dado à mão em Usuários continua funcionando; quem paga pelo Stripe tem o plano atualizado por ele.
+
+### Antes de ir para produção
+
+Ativar a conta (dados da empresa), usar `sk_live_` com `STRIPE_ALLOW_LIVE=True`, endpoint de webhook de produção em HTTPS,
+`FRONTEND_URL` do site, serviço de e-mail, termos e privacidade revisados (inclusive o prazo de arrependimento), emissão de
+nota fiscal (o app não emite) e recibos por e-mail ativados no painel. Venda dentro dos apps Android e iOS está desligada.
 
 ## Roteiro compartilhado
 
@@ -791,8 +845,6 @@ do `.env`: elas não são mais lidas.
 
 - **Afiliados:** os links passam por `BaseProvider.affiliate_url()` e `safe_booking_url` (veja Integrações);
   falta só relatório de comissões.
-- **Stripe:** planos e webhooks entrarão em um app próprio (ex.: `apps/billing`), com permissões por plano
-  aplicadas nas views via DRF. As chaves já estão previstas no `.env.example`, comentadas.
 - **OpenAI:** já há a personalização do roteiro por sugestões (`ai-suggestions`). Um chat livre, ou um assistente que
   altere o roteiro, deve chamar os serviços existentes (`start_search`, `compare_offers`, `add_offer`, `update_item`) e
   pedir confirmação do usuário antes de alterar. A chave fica só no backend.
