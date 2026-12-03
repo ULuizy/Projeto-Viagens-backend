@@ -23,3 +23,5 @@ if not REDIS_URL or TESTING:
     CELERY_TASK_EAGER_PROPAGATES = True
     CELERY_BROKER_URL = "memory://"
     CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+EMAIL_ENABLED = True  # sem EMAIL_HOST, o e-mail aparece no console

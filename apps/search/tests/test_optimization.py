@@ -39,8 +39,8 @@ class RepeatedSearchTests(APITestBase):
         self.trip.save()
         self.assertNotEqual(self.client.post(self.url).json()["id"], first["id"])
 
-    @override_settings(FREE_DAILY_LIMITS={"search": 1})
-    def test_free_users_stop_at_the_daily_limit_and_staff_do_not(self):
+    @override_settings(PLAN_LIMITS={"free": {"search": 1}, "pass": {}, "agency": {}})
+    def test_free_users_stop_at_the_plan_limit_and_staff_do_not(self):
         self.assertEqual(self.client.post(self.url).status_code, 202)
         SearchJob.objects.update(status="completed")
         refused = self.client.post(self.url)
@@ -60,7 +60,7 @@ class RepeatedSearchTests(APITestBase):
         self.assertNotEqual(search_cache.cache_key(provider, replace(query, travelers=5), ["accommodation"]), key)
 
 
-@override_settings(SEARCH_PROVIDERS=["serpapi_hotels"], SERPAPI_API_KEY="k", PROVIDER_DAILY_LIMITS={}, FREE_DAILY_LIMITS={"deals": 1})
+@override_settings(SEARCH_PROVIDERS=["serpapi_hotels"], SERPAPI_API_KEY="k", PROVIDER_DAILY_LIMITS={}, PLAN_LIMITS={"free": {"deals": 1}})
 class DealsLimitTests(APITestBase):
     def test_cached_comparison_is_free_and_failures_are_refunded(self):
         user = self.login(make_user())

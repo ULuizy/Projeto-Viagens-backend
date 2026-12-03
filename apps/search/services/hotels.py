@@ -73,7 +73,7 @@ def load_more(job, user):
         if record is None:
             raise HotelsUnavailable
         provider = _provider(record["provider"], "search_page")
-        with usage.charge(user, "more"):
+        with usage.charge(user, "deals"):
             page = provider.search_page(
                 SearchQuery.from_trip(job.trip), record["next_page"], settings.SEARCH_PROVIDER_TIMEOUT
             )

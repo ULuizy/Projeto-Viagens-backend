@@ -1,5 +1,7 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import update_last_login
+from django.db import transaction
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import permissions, serializers, status
 from rest_framework.parsers import MultiPartParser
@@ -9,10 +11,14 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from . import avatars, google, services
+from . import avatars, emails, google, services, tasks
 from .serializers import (
     AuthResponseSerializer,
     AvatarUploadSerializer,
+    ForgotPasswordSerializer,
+    MessageSerializer,
+    ResetPasswordSerializer,
+    VerifyEmailSerializer,
     GoogleConnectSerializer,
     GoogleCredentialSerializer,
     LoginSerializer,
@@ -72,6 +78,8 @@ class RegisterView(AuthThrottleMixin, APIView):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        if settings.EMAIL_ENABLED:  # falha no envio não impede o cadastro: dá para reenviar em Perfil
+            transaction.on_commit(lambda: tasks.verification_email.delay(user.pk), robust=True)
         return _auth_response(request, user, *services.issue_tokens(user), status_code=status.HTTP_201_CREATED)
 
 
@@ -115,6 +123,53 @@ class LogoutView(AuthThrottleMixin, APIView):
         response = Response(status=status.HTTP_204_NO_CONTENT)
         services.clear_refresh_cookie(response)
         return response
+
+
+@extend_schema(tags=["auth"])
+class ForgotPasswordView(AuthThrottleMixin, APIView):
+    throttle_scope = "email"
+
+    @extend_schema(request=ForgotPasswordSerializer, responses={200: MessageSerializer, 503: None})
+    def post(self, request):
+        emails.ensure_enabled()
+        payload = ForgotPasswordSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        tasks.password_reset_email.delay(payload.validated_data["email"].strip().lower())
+        return Response({"message": "Se existir uma conta com este e-mail, enviamos um link para criar uma nova senha."})
+
+
+@extend_schema(tags=["auth"])
+class ResetPasswordView(AuthThrottleMixin, APIView):
+    @extend_schema(request=ResetPasswordSerializer, responses={204: None, 400: None})
+    def post(self, request):
+        payload = ResetPasswordSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        emails.reset_password(**payload.validated_data)
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        services.clear_refresh_cookie(response)
+        return response
+
+
+@extend_schema(tags=["auth"])
+class VerifyEmailView(AuthThrottleMixin, APIView):
+    @extend_schema(request=VerifyEmailSerializer, responses={204: None, 400: None})
+    def post(self, request):
+        payload = VerifyEmailSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        emails.verify_email(payload.validated_data["token"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema(tags=["auth"])
+class ResendVerificationView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "email"
+
+    @extend_schema(request=None, responses={204: None, 503: None})
+    def post(self, request):
+        emails.ensure_enabled()
+        tasks.verification_email.delay(request.user.pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @extend_schema(tags=["auth"])

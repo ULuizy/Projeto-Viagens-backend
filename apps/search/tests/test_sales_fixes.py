@@ -115,3 +115,15 @@ class BookingAndManualTests(APITestBase):
         self.login(make_user("outro"))
         body = {"direction": "outbound", "company": "X", "price": "1"}
         self.assertEqual(self.client.post(f"/api/v1/trips/{self.trip.pk}/bus-offers/", body, format="json").status_code, 404)
+
+
+@override_settings(LIST_PAID_PHOTOS=2)
+class DeferredPhotoTests(APITestBase):
+    def test_only_the_first_paid_photos_load_in_lists(self):
+        from apps.search.services.photos import mark_deferred
+
+        paid = [Offer(provider="google_places_restaurants", extra={"photos": [{"source": "google_places", "ref": f"r{i}"}]}) for i in range(4)]
+        free = Offer(provider="serpapi_hotels", extra={"photos": [{"source": "url", "url": "https://x.test/a.jpg"}]})
+        offers = [paid[0], free, *paid[1:]]
+        mark_deferred(offers)
+        self.assertEqual([o.defer_image for o in offers], [False, False, False, True, True])

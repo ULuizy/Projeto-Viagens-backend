@@ -92,6 +92,11 @@ O frontend gera os tipos TypeScript a partir desse schema, então mudanças no c
 | POST | `/api/v1/auth/login/` | Login; devolve `access` e define o cookie de refresh |
 | POST | `/api/v1/auth/refresh/` | Renova o `access` usando o cookie (com rotação) |
 | POST | `/api/v1/auth/logout/` | Revoga o refresh e apaga o cookie |
+| POST | `/api/v1/auth/password/forgot/` | Envia o link de nova senha (mesma resposta com ou sem conta; 503 sem e-mail configurado) |
+| POST | `/api/v1/auth/password/reset/` | `uid`, `token`, `password`: troca a senha e encerra as sessões |
+| POST | `/api/v1/auth/email/verify/` e `/resend/` | Confirma o e-mail / reenvia o link (logado) |
+| POST/DELETE | `/api/v1/itineraries/{id}/share/` | Criar (ou obter) / desativar o link público do roteiro |
+| GET | `/api/v1/shared/{token}/` | Roteiro compartilhado (público, só leitura, sem dados pessoais) |
 | GET/DELETE | `/api/v1/auth/me/` | Dados do usuário / exclusão da conta e dos dados (LGPD) |
 | POST/PUT/DELETE | `/api/v1/auth/me/avatar/` | Enviar (multipart, campo `file`) ou remover a foto de perfil; devolve o usuário com `avatar` (3 tamanhos) |
 | GET/POST | `/api/v1/trips/` | Listar (paginado) / criar viagens |
@@ -114,6 +119,9 @@ O frontend gera os tipos TypeScript a partir desse schema, então mudanças no c
 | POST | `/api/v1/trips/{id}/bus-offers/` | Registrar passagem de ônibus encontrada pelo usuário |
 | DELETE | `/api/v1/offers/{id}/` | Excluir passagem informada (409 se estiver em um roteiro) |
 | POST | `/api/v1/offers/{id}/deals/` | Comparar preços e links por site de uma hospedagem; 502 se a fonte falhar |
+| GET | `/api/v1/plans/` | Limites de cada plano (público; usado pela tela de planos) |
+| GET | `/api/v1/plans/me/` | Plano do usuário, validade e uso no período |
+| POST | `/api/v1/search/{id}/categories/` | Buscar categorias deixadas para depois (sem gastar cota; 409 se a viagem mudou) |
 | GET | `/api/v1/routes/` | Distância e tempo entre dois pontos (`mode=drive\|walk`; `estimated` = estimativa) |
 | GET | `/api/v1/offers/{id}/photo/?t=…` | Redireciona à foto do fornecedor (link assinado, público e limitado) |
 | GET | `/api/v1/notifications/` | Notificações recentes e contagem de não lidas (ex.: pesquisa concluída) |
@@ -296,7 +304,7 @@ Nada de código muda: troque a configuração.
 - [ ] Chave **nova e exclusiva** de produção, restrita por **API** e por **IP do servidor**; guardada no gerenciador de
       segredos/variáveis do host, não em arquivo no repositório. Rotacione a chave de teste.
 - [ ] Orçamento e alertas no Google Cloud, e teto diário de cotas por API no console do Google.
-- [ ] `GOOGLE_PLACES_ATTRACTIONS_TIER` e `FREE_DAILY_LIMITS`: veja *Otimização de chamadas e limites*.
+- [ ] `GOOGLE_PLACES_ATTRACTIONS_TIER` e `FREE_PLAN_LIMITS`: veja *Otimização de chamadas e limites*.
 - [ ] `GOOGLE_PLACES_TIER`: `enterprise` (nota, faixa de preço, site, horários) ou `pro` (mais barato, sem nota). O padrão
       é `enterprise`.
 - [ ] Agendar `python manage.py purge_provider_data` uma vez por dia (o Google limita por 30 dias o que pode ser mantido).
@@ -511,9 +519,39 @@ armazenamento de tokens do Google.
 5. Backend: `GOOGLE_OAUTH_CLIENT_IDS=<id web>[,<id iOS>]`, `pip install -r requirements.txt`, `python manage.py migrate` e
    reinicie. Frontend: `NUXT_PUBLIC_GOOGLE_CLIENT_ID=<id web>` (em `.env` e `.env.mobile`).
 
-**Ainda não há:** verificação de e-mail no cadastro por senha (alguém pode cadastrar o e-mail de outra pessoa, que então
-não consegue entrar pelo Google com ele até o suporte remover essa conta), recuperação de senha, aviso por e-mail de nova
-conexão e verificação em duas etapas própria. São os próximos passos recomendados e dependem de um serviço de e-mail.
+**Ainda não há:** aviso por e-mail de nova conexão e verificação em duas etapas própria. Se alguém cadastrar por senha o
+e-mail de outra pessoa, o dono consegue recuperar o acesso por "Esqueci minha senha" (o que também encerra as sessões
+abertas); dados criados na conta continuam nela.
+
+## E-mail: recuperação de senha e confirmação
+
+Em desenvolvimento, sem `EMAIL_HOST`, a mensagem aparece no console da API (copie o link). Em produção, configure um
+serviço SMTP (há opções com franquia grátis; confira os termos e autentique o domínio com SPF, DKIM e DMARC):
+
+```env
+EMAIL_HOST=smtp.seuprovedor.com
+EMAIL_PORT=587
+EMAIL_HOST_USER=
+EMAIL_HOST_PASSWORD=
+EMAIL_USE_TLS=True
+DEFAULT_FROM_EMAIL=TripRoteiro <nao-responda@seudominio.com.br>
+FRONTEND_URL=https://seudominio.com.br
+EMAIL_VERIFICATION_REQUIRED=False
+```
+
+- O envio roda no worker Celery, com até 3 novas tentativas. Link de senha vale 1 h e só uma vez; o de confirmação, 3 dias.
+- Limite de 5 envios por hora por IP (ou usuário, no reenvio).
+- `EMAIL_VERIFICATION_REQUIRED=True` bloqueia pesquisas (que custam API) até confirmar. Ligue só com o envio testado:
+  contas antigas também precisarão confirmar (contas Google são confirmadas no próximo login).
+
+## Roteiro compartilhado
+
+O dono cria um link (`FRONTEND_URL/compartilhado/<código>`) e pode desativá-lo; um novo link tem outro código. A página
+mostra destino, datas, viajantes, itens por dia e custo estimado, com fonte, data e tipo de cada dado. Não mostra nome,
+e-mail, origem, orçamento, observações, links de compra nem fotos. Quem tiver o link consegue ver, inclusive se ele for
+repassado; o código aparece no endereço e, portanto, nos registros de acesso do servidor. Ofertas apagadas pela retenção
+dos fornecedores seguem as regras já existentes. Antes de divulgar em massa, confira nos termos do Google e da SerpApi a
+republicação de nomes e preços.
 
 ## Otimização de chamadas e limites (regras)
 
@@ -543,23 +581,31 @@ O cache usa o Redis (`REDIS_URL`). Além dele:
 - **Credencial recusada (401/403 ou `REQUEST_DENIED`):** a fonte fica pausada por `PROVIDER_AUTH_BLOCK_SECONDS` (10 min).
   *Testar conexão* no admin sempre passa e, dando certo, libera. A geocodificação cai para o Nominatim.
 
-### Cota do usuário gratuito
+### Planos e cotas
 
-`FREE_DAILY_LIMITS=search=5,deals=10,more=5` (por usuário e por dia, no PostgreSQL; zera à meia-noite de Brasília).
+| Plano | Pesquisas | Comparações + páginas extras | IA | Período | Variável |
+|---|---|---|---|---|---|
+| Gratuito | 3 | 3 | 2 | mês (renova dia 1º) | `FREE_PLAN_LIMITS` |
+| Passe Viagem | 10 | 15 | 20 | `PASS_DAYS` (90 dias) | `PASS_PLAN_LIMITS` |
+| Agência | 80 | 80 | 80 | mês | `AGENCY_PLAN_LIMITS` |
 
-| Ação | Padrão | Desconta quando |
-|---|---|---|
-| `search`: pesquisa de viagem | 5 | uma pesquisa nova é criada |
-| `deals`: comparar preços de um hotel | 10 | a fonte é consultada (resultado em cache é livre) |
-| `more`: carregar mais hospedagens | 5 | uma página é buscada |
+- Formato: `search=3,deals=3,ai=2`. Ação omitida fica sem limite. `FREE_DAILY_LIMITS` deixou de existir.
+- O contador fica no PostgreSQL, por conta (excluir viagens não devolve). Equipe (staff) não tem limite.
+- Pesquisa que falha por inteiro, comparação com erro e falha da IA não gastam a cota. O assistente de IA mantém também o
+  limite de 10 por hora. Cota esgotada responde 429 `plan_limit`.
+- **Categorias sob demanda:** `SEARCH_ON_DEMAND_CATEGORIES=restaurant,attraction` deixa essas categorias em
+  `pending_categories`; `POST /api/v1/search/{id}/categories/` busca na mesma pesquisa, sem cota. Vazio = tudo de uma vez.
 
-Falha da fonte devolve a unidade (em `deals` e `more`). Estourou: HTTP 429, `code: "plan_limit"`. Equipe (staff) não tem
-limite. O consumo aparece no admin em **Consumo dos usuários** (apagar a linha devolve a cota do dia). Excluir a conta apaga
-os contadores.
+**Atenção ao plano da SerpApi:** uma pesquisa usa até 3 chamadas; no plano gratuito do app, um usuário gasta no máximo
+cerca de 12 por mês (3 pesquisas e 3 comparações), e o plano gratuito da SerpApi tem 250 por mês. O teto geral do app é
+`PROVIDER_DAILY_LIMITS` (`serpapi=50` no perfil de teste); no plano gratuito da SerpApi, considere `serpapi=8` ou contrate um maior.
 
-**Atenção ao plano da SerpApi:** uma pesquisa completa usa até 3 chamadas; com os padrões, um único usuário pode gastar
-cerca de 30 num dia, e o plano gratuito tem 250 por mês. O teto do app é `PROVIDER_DAILY_LIMITS` (`serpapi=50` no perfil de
-teste); no plano gratuito, considere `serpapi=8` ou contrate um plano maior.
+### Alterar o plano de um cliente (admin)
+
+Em **Admin → Usuários**, escolha o plano na própria lista e salve, ou abra o usuário (seção **Plano**) para ver o uso e
+ajustar as datas. Ao trocar o plano, o início passa a ser agora; o Passe vence em 90 dias; a Agência não vence (preencha a
+validade se quiser). Para renovar o mesmo plano, apague "plano desde" e salve. No gratuito as datas são limpas. O usuário
+vê a mudança ao reabrir o app (em Planos, na hora). Contas de equipe aparecem como sem limite.
 
 ### Google Places: categorias de preço (FieldMask)
 
@@ -580,6 +626,9 @@ troque.
 
 ### Fotos sob demanda
 
+- Em cada lista de resultados, só as primeiras `LIST_PAID_PHOTOS` (padrão 3; 0 = nenhuma) fotos que custam consulta vêm
+  para carregar sozinhas; as demais ofertas saem com `defer_image: true` e a foto só é pedida ao abrir os detalhes.
+  Roteiro e favoritos continuam carregando as fotos dos itens escolhidos.
 - O frontend só pede a foto de um fornecedor quando o card chega à tela e, na galeria, quando o usuário passa até ela.
 - O link assinado da foto é **estável** por uma janela de `PROVIDER_PHOTO_URL_TTL` (vale até a janela seguinte), então o
   navegador reaproveita o próprio cache em vez de gerar outra consulta de foto a cada listagem.

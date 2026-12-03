@@ -20,6 +20,11 @@ class SearchJob(models.Model):
     trip = models.ForeignKey("trips.Trip", on_delete=models.CASCADE, related_name="search_jobs")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
     categories = models.JSONField(default=list)
+    # Pedidas, mas só pesquisadas quando o usuário abrir (SEARCH_ON_DEMAND_CATEGORIES).
+    pending_categories = models.JSONField(default=list, blank=True)
+    # Recibo da cota consumida, para devolver se a pesquisa falhar por inteiro.
+    quota_day = models.DateField(null=True, blank=True, editable=False)
+    quota_plan = models.CharField(max_length=10, blank=True, default="", editable=False)
     # [{"provider", "label", "categories", "status": ok|error|skipped, "count", "cached", "message"}]
     provider_results = models.JSONField(default=list, blank=True)
     offers_count = models.PositiveIntegerField(default=0)
@@ -181,18 +186,19 @@ class ProviderStatus(ProviderCall):
 
 
 class UsageCounter(models.Model):
-    """Consumo diário de um usuário em ações que gastam APIs pagas (cota do plano gratuito)."""
+    """Consumo diário de um usuário em ações que gastam APIs pagas (somado por período na cota do plano)."""
 
     user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="usage")
     action = models.CharField("ação", max_length=20)
     day = models.DateField("dia")
+    plan = models.CharField("plano", max_length=10, default="free")
     count = models.PositiveIntegerField("quantidade", default=0)
 
     class Meta:
         ordering = ["-day", "user_id", "action"]
         verbose_name = "consumo do usuário"
         verbose_name_plural = "consumo dos usuários"
-        constraints = [models.UniqueConstraint(fields=["user", "action", "day"], name="unique_usage_per_day")]
+        constraints = [models.UniqueConstraint(fields=["user", "action", "day", "plan"], name="unique_usage_per_day_plan")]
 
     def __str__(self):
         return f"{self.user_id} {self.action} {self.day}: {self.count}"

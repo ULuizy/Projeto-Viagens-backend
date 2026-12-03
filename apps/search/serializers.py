@@ -56,6 +56,40 @@ class FlightOptionsSerializer(serializers.Serializer):
     options = FlightOptionSerializer(many=True)
 
 
+class PlanLimitsSerializer(serializers.Serializer):
+    searches = serializers.IntegerField(allow_null=True)
+    comparisons = serializers.IntegerField(allow_null=True)
+    ai = serializers.IntegerField(allow_null=True)
+
+
+class PlansSerializer(serializers.Serializer):
+    free = PlanLimitsSerializer()
+    pass_plan = PlanLimitsSerializer()
+    agency = PlanLimitsSerializer()
+    pass_days = serializers.IntegerField()
+    email_verification_required = serializers.BooleanField()
+
+
+class PlanUsageSerializer(serializers.Serializer):
+    action = serializers.CharField()
+    label = serializers.CharField()
+    used = serializers.IntegerField()
+    limit = serializers.IntegerField(allow_null=True)
+
+
+class MyPlanSerializer(serializers.Serializer):
+    plan = serializers.CharField()
+    label = serializers.CharField()
+    unlimited = serializers.BooleanField()
+    expires_at = serializers.DateTimeField(allow_null=True)
+    renews_on = serializers.DateField(allow_null=True)
+    items = PlanUsageSerializer(many=True)
+
+
+class PendingCategoriesSerializer(serializers.Serializer):
+    categories = serializers.ListField(child=serializers.ChoiceField(choices=Offer.Category.choices), allow_empty=False)
+
+
 class ManualBusOfferSerializer(serializers.Serializer):
     direction = serializers.ChoiceField(choices=Offer.Direction.choices)
     company = serializers.CharField(max_length=120)
@@ -106,6 +140,9 @@ class OfferSerializer(serializers.ModelSerializer):
     price_level = serializers.SerializerMethodField(help_text="Voos: avaliação do preço pelo Google Flights (low, typical, high), se informada.")
     has_booking_options = serializers.SerializerMethodField(help_text="Voos: dá para consultar vendedores e link direto.")
     is_manual = serializers.SerializerMethodField(help_text="Informada pelo próprio usuário (pode ser excluída).")
+    defer_image = serializers.BooleanField(
+        read_only=True, default=False, help_text="Em listas: não carregar a foto (custa uma consulta) antes de abrir os detalhes.",
+    )
 
     class Meta:
         model = Offer
@@ -202,6 +239,10 @@ class SearchJobSerializer(serializers.ModelSerializer):
     category_counts = serializers.SerializerMethodField()
     contains_demo = serializers.SerializerMethodField()
     is_finished = serializers.BooleanField(read_only=True)
+    pending_categories = serializers.ListField(
+        child=serializers.ChoiceField(choices=Offer.Category.choices), read_only=True,
+        help_text="Pedidas e ainda não buscadas: POST /search/{id}/categories/ (não consome cota).",
+    )
     has_more_accommodations = serializers.SerializerMethodField(
         help_text="Há mais hospedagens a carregar em POST /search/{id}/more/ (uma consulta à fonte).",
     )
@@ -209,7 +250,7 @@ class SearchJobSerializer(serializers.ModelSerializer):
     class Meta:
         model = SearchJob
         fields = (
-            "id", "trip", "status", "categories", "provider_results", "offers_count", "category_counts",
+            "id", "trip", "status", "categories", "pending_categories", "provider_results", "offers_count", "category_counts",
             "contains_demo", "is_finished", "has_more_accommodations", "message", "created_at", "started_at", "finished_at",
         )
         read_only_fields = fields

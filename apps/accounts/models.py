@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -7,6 +8,25 @@ class User(AbstractUser):
 
     # Hash do conteúdo da foto de perfil (vazio = sem foto). Os arquivos ficam no storage: veja avatars.py.
     avatar_hash = models.CharField(max_length=32, blank=True, default="", editable=False)
+    email_verified_at = models.DateTimeField("e-mail confirmado em", null=True, blank=True, editable=False)
+
+    class Plan(models.TextChoices):
+        FREE = "free", "Gratuito"
+        PASS = "pass", "Passe Viagem"
+        AGENCY = "agency", "Agência"
+
+    # Definido no admin enquanto não há cobrança no app.
+    plan = models.CharField("plano", max_length=10, choices=Plan.choices, default=Plan.FREE)
+    plan_started_at = models.DateTimeField("plano desde", null=True, blank=True, help_text="Em branco: agora.")
+    plan_expires_at = models.DateTimeField(
+        "plano válido até", null=True, blank=True, help_text="Em branco: o Passe vence sozinho; a Agência não vence.",
+    )
+
+    @property
+    def active_plan(self):
+        """Plano em vigor: vencido volta a ser o gratuito."""
+        expired = self.plan_expires_at is not None and self.plan_expires_at <= timezone.now()
+        return self.Plan.FREE if expired else self.Plan(self.plan)
 
     class Meta:
         verbose_name = "usuário"

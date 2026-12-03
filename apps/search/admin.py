@@ -76,13 +76,13 @@ class ProviderStatusAdmin(admin.ModelAdmin):
 
 @admin.register(UsageCounter)
 class UsageCounterAdmin(admin.ModelAdmin):
-    """Consumo diário por usuário. Apagar uma linha devolve a cota daquele dia."""
+    """Consumo por usuário e dia. Apagar uma linha devolve o que foi consumido naquele dia."""
 
-    list_display = ("day", "user", "action", "count")
-    list_filter = ("action",)
+    list_display = ("day", "user", "plan", "action", "count")
+    list_filter = ("action", "plan")
     date_hierarchy = "day"
     search_fields = ("user__username",)
-    readonly_fields = ("user", "action", "day", "count")
+    readonly_fields = ("user", "action", "day", "plan", "count")
 
     def has_add_permission(self, request):
         return False

@@ -46,6 +46,17 @@ def offer_photos(offer):
     return photos
 
 
+def mark_deferred(offers):
+    """Em listas, só as primeiras LIST_PAID_PHOTOS fotos que custam consulta carregam sozinhas (`defer_image`)."""
+    paid = 0
+    for offer in offers:
+        entries = offer_photos(offer)
+        costs = bool(entries) and entries[0]["source"] in RESOLVERS
+        paid += costs
+        offer.defer_image = costs and paid > settings.LIST_PAID_PHOTOS
+    return offers
+
+
 def _window():
     return int(time.time() // settings.PROVIDER_PHOTO_URL_TTL)
 

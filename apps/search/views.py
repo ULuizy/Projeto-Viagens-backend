@@ -19,17 +19,20 @@ from .selectors import HIGHLIGHT_CRITERIA, compare_offers
 from .serializers import (
     FlightOptionsSerializer,
     ManualBusOfferSerializer,
+    MyPlanSerializer,
+    PendingCategoriesSerializer,
     OfferFilterSerializer,
     OfferListSerializer,
     OfferSerializer,
+    PlansSerializer,
     PriceComparisonSerializer,
     SearchJobSerializer,
     RouteRequestSerializer,
     RouteSerializer,
     SearchRequestSerializer,
 )
-from .services import flights, hotels, manual, photos, routing
-from .services.search_jobs import request_search
+from .services import flights, hotels, manual, photos, routing, usage
+from .services.search_jobs import fetch_pending, request_search
 
 
 def _user_job(request, pk):
@@ -50,7 +53,7 @@ class TripSearchView(APIView):
         responses={202: SearchJobSerializer},
         description=(
             "Cria uma pesquisa assíncrona (ou devolve a que já está em andamento). Acompanhe em "
-            "GET /api/v1/search/{id}/. 429 `plan_limit` quando a cota diária do usuário acaba."
+            "GET /api/v1/search/{id}/. 429 `plan_limit` quando a cota do plano acaba. Categorias sob demanda vêm em `pending_categories`."
         ),
     )
     def post(self, request, trip_pk):
@@ -79,6 +82,43 @@ class SearchJobView(APIView):
         return Response(SearchJobSerializer(_user_job(request, pk)).data)
 
 
+@extend_schema(tags=["plans"])
+class PlansView(APIView):
+    """Público: limites de cada plano. Não há cobrança no app; o plano é definido no admin."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(summary="Limites de cada plano", responses=PlansSerializer)
+    def get(self, request):
+        response = Response(PlansSerializer(usage.public_plans()).data)
+        response["Cache-Control"] = "public, max-age=300"
+        return response
+
+
+@extend_schema(tags=["plans"])
+class MyPlanView(APIView):
+    @extend_schema(summary="Meu plano e o que já usei", responses=MyPlanSerializer)
+    def get(self, request):
+        return Response(MyPlanSerializer(usage.plan_status(request.user)).data)
+
+
+@extend_schema(tags=["search"])
+class SearchCategoriesView(APIView):
+    @extend_schema(
+        summary="Pesquisar categorias deixadas para depois",
+        description="Mesma pesquisa: não consome cota. 409 se estiver em andamento ou se a viagem mudou.",
+        request=PendingCategoriesSerializer,
+        responses={202: SearchJobSerializer, 409: None},
+    )
+    def post(self, request, pk):
+        job = _user_job(request, pk)
+        payload = PendingCategoriesSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        job = fetch_pending(job, payload.validated_data["categories"])
+        return Response(SearchJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
+
+
 @extend_schema(tags=["search"])
 class SearchOffersView(APIView):
     @extend_schema(
@@ -90,7 +130,7 @@ class SearchOffersView(APIView):
         job = _user_job(request, pk)
         params = OfferFilterSerializer(data=request.query_params)
         params.is_valid(raise_exception=True)
-        offers = compare_offers(job, **params.validated_data)
+        offers = photos.mark_deferred(compare_offers(job, **params.validated_data))
         return Response(
             {"highlight_criteria": HIGHLIGHT_CRITERIA, "results": OfferSerializer(offers, many=True, context={"request": request}).data}
         )

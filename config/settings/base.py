@@ -158,6 +158,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "30/minute",
         "user": "300/minute",
+        "email": "5/hour",  # envio de e-mails (nova senha, confirmação)
+        "shared": "60/minute",  # roteiros compartilhados (público)
         "auth": "10/minute",  # login e cadastro (freia tentativas de senha)
         "auth_nonce": "30/minute",  # código de uso único do login com Google
         "auth_refresh": "60/minute",  # renovação: acontece a cada abertura/recarga do app
@@ -239,6 +241,25 @@ SEARCH_PROVIDERS = env_list(
     "demo_flights,demo_buses,demo_accommodations,demo_restaurants,demo_attractions",
 )
 
+# Fotos pagas (Google) carregadas direto nas listas, por categoria. As demais só quando o usuário abre os detalhes.
+LIST_PAID_PHOTOS = env_int("LIST_PAID_PHOTOS", 3)
+
+# E-mail (recuperação de senha e confirmação). Sem EMAIL_HOST, os e-mails só aparecem no console em desenvolvimento.
+EMAIL_HOST = env("EMAIL_HOST", "")
+EMAIL_PORT = env_int("EMAIL_PORT", 587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_TIMEOUT = 15
+EMAIL_BACKEND = "django.core.mail.backends." + ("smtp.EmailBackend" if EMAIL_HOST else "console.EmailBackend")
+EMAIL_ENABLED = bool(EMAIL_HOST)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "TripRoteiro <nao-responda@localhost>")
+# Endereço público do frontend: usado nos links enviados por e-mail e nos roteiros compartilhados.
+FRONTEND_URL = env("FRONTEND_URL", "http://localhost:3010").rstrip("/")
+PASSWORD_RESET_TIMEOUT = 3600  # segundos de validade do link de nova senha
+# True: só quem confirmou o e-mail faz pesquisas (protege o custo das APIs contra contas falsas).
+EMAIL_VERIFICATION_REQUIRED = env_bool("EMAIL_VERIFICATION_REQUIRED", False)
+
 # Serviços cuja demonstração some assim que houver QUALQUER fonte real ativa, para não misturar preços fictícios
 # com reais. Ônibus não tem fonte real sem contrato: o usuário informa a passagem que encontrou. Vazio = mostrar.
 HIDE_DEMO_WHEN_REAL = [s.strip() for s in env("HIDE_DEMO_WHEN_REAL", "bus").split(",") if s.strip()]
@@ -258,12 +279,22 @@ GOOGLE_PLACES_TIER = env("GOOGLE_PLACES_TIER", "enterprise")  # "pro" ou "enterp
 # Atrações em Enterprise trazem nota, horários e site (usados no filtro e nos conflitos do roteiro). "pro" é mais
 # barato e sem esses campos. "pro" em GOOGLE_PLACES_TIER vale para tudo.
 GOOGLE_PLACES_ATTRACTIONS_TIER = env("GOOGLE_PLACES_ATTRACTIONS_TIER", "enterprise")
-# Cota diária por usuário gratuito, "ação=limite": search (pesquisas), deals (comparar hotel), more (carregar mais).
-FREE_DAILY_LIMITS = {
-    name.strip(): int(limit)
-    for name, _, limit in (item.partition("=") for item in env_list("FREE_DAILY_LIMITS", "search=5,deals=10,more=5"))
-    if limit.strip().isdigit()
+
+# Cotas por plano para o que consome APIs pagas, "ação=limite,..." (search, deals = comparações e páginas extras, ai).
+# Gratuito e agência renovam no dia 1º; o Passe vale por PASS_DAYS. Ação sem limite configurado é livre.
+def _plan_limits(variable, default):
+    pairs = (item.partition("=") for item in env_list(variable, default))
+    return {name.strip(): int(limit) for name, _, limit in pairs if limit.strip().isdigit()}
+
+
+PLAN_LIMITS = {
+    "free": _plan_limits("FREE_PLAN_LIMITS", "search=3,deals=3,ai=2"),
+    "pass": _plan_limits("PASS_PLAN_LIMITS", "search=10,deals=15,ai=20"),
+    "agency": _plan_limits("AGENCY_PLAN_LIMITS", "search=80,deals=80,ai=80"),
 }
+PASS_DAYS = env_int("PASS_DAYS", 90)
+# Categorias que só são pesquisadas quando o usuário abre (sem gastar outra pesquisa). Vazio = tudo de uma vez.
+SEARCH_ON_DEMAND_CATEGORIES = env_list("SEARCH_ON_DEMAND_CATEGORIES", "restaurant,attraction")
 # Depois de a fonte recusar a credencial (401/403), não a consulta de novo por este tempo (segundos).
 PROVIDER_AUTH_BLOCK_SECONDS = env_int("PROVIDER_AUTH_BLOCK_SECONDS", 600)
 OSM_CONTACT = env("OSM_CONTACT")  # e-mail ou URL do responsável: exigido pela política do Nominatim (User-Agent)

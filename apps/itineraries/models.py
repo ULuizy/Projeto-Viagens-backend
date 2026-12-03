@@ -10,6 +10,8 @@ class Itinerary(models.Model):
     name = models.CharField("nome", max_length=120)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Preenchido = qualquer pessoa com o link vê uma versão sem dados pessoais. Apagar revoga o link.
+    share_token = models.CharField(max_length=43, unique=True, null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["-updated_at"]

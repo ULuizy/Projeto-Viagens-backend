@@ -3,12 +3,16 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, NotFound
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import UserRateThrottle
+from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
+from rest_framework.views import APIView
 
 from apps.search.providers.base import ProviderError
 from apps.trips.models import Trip
+
+from apps.search.services import usage
 
 from .models import Itinerary, ItineraryDay, ItineraryItem
 from .serializers import (
@@ -20,7 +24,10 @@ from .serializers import (
     ItineraryItemCreateSerializer,
     ItineraryItemSerializer,
     ItinerarySerializer,
+    SharedItinerarySerializer,
+    ShareSerializer,
 )
+from .services import sharing
 from .services.ai import AiUnavailable, personalize
 from .services.alerts import build_alerts
 from .services.costs import cost_summary
@@ -119,6 +126,16 @@ class ItineraryViewSet(
         item = add_offer(data.pop("day"), data.pop("offer"), **data)
         return Response(ItineraryItemSerializer(item, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
+    @extend_schema(methods=["POST"], summary="Criar link público do roteiro", request=None, responses=ShareSerializer)
+    @extend_schema(methods=["DELETE"], summary="Desativar o link público", responses={204: None})
+    @action(detail=True, methods=["post", "delete"])
+    def share(self, request, pk=None):
+        itinerary = self.get_object()
+        if request.method == "DELETE":
+            sharing.disable(itinerary)
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response({"share_url": sharing.enable(itinerary)})
+
     @extend_schema(
         summary="Sugestões de personalização com IA (não altera o roteiro; `action` é aplicada pelo usuário)",
         request=AiRequestSerializer,
@@ -131,12 +148,33 @@ class ItineraryViewSet(
         payload.is_valid(raise_exception=True)
         items = list(ItineraryItem.objects.filter(day__itinerary=itinerary).select_related("offer").order_by("day__number", "position", "id"))
         try:
-            result = personalize(itinerary, items, cost_summary(itinerary, items), payload.validated_data["message"])
+            with usage.charge(request.user, "ai"):  # falha da IA não gasta a cota
+                result = personalize(itinerary, items, cost_summary(itinerary, items), payload.validated_data["message"])
         except AiUnavailable:
             raise AiUnavailableError from None
         except ProviderError:
             raise AiFailedError from None
         return Response(AiResponseSerializer(result).data)
+
+
+@extend_schema(tags=["itineraries"])
+class SharedItineraryView(APIView):
+    """Roteiro compartilhado: público, só leitura e sem dados pessoais."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "shared"
+
+    @extend_schema(summary="Ver roteiro compartilhado", responses={200: SharedItinerarySerializer, 404: None})
+    def get(self, request, token):
+        data = sharing.public_view(token)
+        if data is None:
+            raise NotFound("Este link não existe mais.")
+        response = Response(SharedItinerarySerializer(data).data)
+        response["X-Robots-Tag"] = "noindex"
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 @extend_schema(tags=["itineraries"])

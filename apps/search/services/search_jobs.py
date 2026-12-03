@@ -7,6 +7,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from rest_framework.exceptions import APIException, PermissionDenied
 
 from apps.notifications.services import notify_search_finished
 
@@ -19,12 +20,45 @@ from .offers import build_offer, replace_provider_offers
 logger = logging.getLogger(__name__)
 
 
-def start_search(trip, categories=None):
-    """Cria a pesquisa e agenda a execução no Celery após o commit da transação."""
+class SearchConflict(APIException):
+    status_code = 409
+    default_code = "search_conflict"
+
+
+def _schedule(job):
     from ..tasks import run_search_job  # import tardio evita ciclo tasks -> services
 
-    job = SearchJob.objects.create(trip=trip, categories=sorted(set(categories or Offer.Category.values)))
     transaction.on_commit(lambda: run_search_job.delay(job.pk))
+
+
+def start_search(trip, categories=None, pending=(), receipt=None):
+    """Cria a pesquisa e agenda a execução no Celery após o commit da transação."""
+    day, plan = receipt or (None, "")
+    job = SearchJob.objects.create(
+        trip=trip, categories=sorted(set(categories or Offer.Category.values)),
+        pending_categories=sorted(pending), quota_day=day, quota_plan=plan,
+    )
+    _schedule(job)
+    return job
+
+
+@transaction.atomic
+def fetch_pending(job, categories):
+    """Pesquisa categorias deixadas para depois. Faz parte da mesma pesquisa: não consome cota. Idempotente."""
+    job = SearchJob.objects.select_for_update().select_related("trip").get(pk=job.pk)
+    wanted = set(categories) & set(job.pending_categories)
+    if not wanted:
+        return job
+    if not job.is_finished:
+        raise SearchConflict("Aguarde a pesquisa terminar.")
+    if job.trip.updated_at > job.created_at:  # senão, editar a viagem daria pesquisa de outro destino sem cota
+        raise SearchConflict("A viagem mudou desde esta pesquisa. Faça uma nova pesquisa.", code="trip_changed")
+    job.categories = sorted(wanted | set(job.categories))
+    job.pending_categories = sorted(set(job.pending_categories) - wanted)
+    job.status = SearchJob.Status.PENDING
+    job.message = ""
+    job.save(update_fields=["categories", "pending_categories", "status", "message"])
+    _schedule(job)
     return job
 
 
@@ -33,20 +67,27 @@ def running_search(trip, categories=None):
     since = max(trip.updated_at, timezone.now() - timedelta(seconds=settings.CELERY_TASK_TIME_LIMIT))
     wanted = set(categories or Offer.Category.values)
     unfinished = trip.search_jobs.exclude(status__in=SearchJob.FINISHED).filter(created_at__gte=since)
-    return next((job for job in unfinished.order_by("-created_at") if wanted <= set(job.categories)), None)
+    jobs = unfinished.order_by("-created_at")
+    return next((job for job in jobs if wanted <= set(job.categories) | set(job.pending_categories)), None)
 
 
 @transaction.atomic
 def request_search(trip, user, categories=None):
     """
     Pedido de pesquisa vindo do usuário: reaproveita a que está em andamento (toque duplo, outra aba) em vez de
-    consultar as fontes de novo; senão, desconta da cota diária e cria uma.
+    consultar as fontes de novo; senão, desconta da cota do plano e cria uma.
     """
+    if settings.EMAIL_VERIFICATION_REQUIRED and not (user.is_staff or user.email_verified_at):
+        raise PermissionDenied("Confirme seu e-mail para pesquisar. Reenvie o link em Perfil.", code="email_not_verified")
     trip = type(trip).objects.select_for_update().get(pk=trip.pk)  # dois pedidos simultâneos entram em fila
     job = running_search(trip, categories)
     if job is None:
-        usage.consume(user, "search")
-        job = start_search(trip, categories)
+        receipt = usage.consume(user, "search")
+        wanted = set(categories or Offer.Category.values)
+        later = wanted & set(settings.SEARCH_ON_DEMAND_CATEGORIES)
+        if later == wanted:  # pediu só categorias sob demanda: pesquisa agora
+            later = set()
+        job = start_search(trip, wanted - later, later, receipt)
     return job
 
 
@@ -64,13 +105,13 @@ def execute_search_job(job_id):
 
     job.status = SearchJob.Status.RUNNING
     job.started_at = job.started_at or timezone.now()
-    job.provider_results = []
-    job.save(update_fields=["status", "started_at", "provider_results"])
+    job.save(update_fields=["status", "started_at"])
 
     query = SearchQuery.from_trip(job.trip)
     categories = set(job.categories)
     for provider in get_providers():
-        provider_categories = categories.intersection(provider.categories)
+        done = {c for r in job.provider_results if r["provider"] == provider.name for c in r["categories"]}
+        provider_categories = categories.intersection(provider.categories) - done
         if not provider_categories:
             continue
         if not provider.supports(query):
@@ -159,10 +200,25 @@ def finish_job(job, message=""):
         job.status = SearchJob.Status.PARTIAL if "ok" in statuses else SearchJob.Status.FAILED
     else:
         job.status = SearchJob.Status.COMPLETED
+    _close(job, message)
+
+
+def _close(job, message):
+    first_run = job.finished_at is None
     job.message = message[:255]
     job.finished_at = timezone.now()
     job.save(update_fields=["status", "message", "finished_at"])
-    notify_search_finished(job)
+    if first_run:
+        if job.status == SearchJob.Status.FAILED:
+            _refund(job)
+        notify_search_finished(job)
+
+
+def _refund(job):
+    if job.quota_day:
+        usage.refund(job.trip.user, "search", (job.quota_day, job.quota_plan))
+        job.quota_day = None
+        job.save(update_fields=["quota_day"])
 
 
 def fail_job(job_id, message):
@@ -170,8 +226,5 @@ def fail_job(job_id, message):
     job = SearchJob.objects.filter(pk=job_id).first()
     if job and not job.is_finished:
         job.status = SearchJob.Status.PARTIAL if job.offers_count else SearchJob.Status.FAILED
-        job.message = message[:255]
-        job.finished_at = timezone.now()
-        job.save(update_fields=["status", "message", "finished_at"])
-        notify_search_finished(job)
+        _close(job, message)
     return job

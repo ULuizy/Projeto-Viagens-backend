@@ -118,7 +118,7 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
   `.env.example`). Priorizar serviços gratuitos ou com franquia gratuita.
 - **Otimização de chamadas:** declarar `cache_keys` (campos que mudam o resultado) e `cache_ttl` conforme os termos; pesquisa
   em andamento é reaproveitada; credencial recusada pausa a fonte (`PROVIDER_AUTH_BLOCK_SECONDS`); ações que gastam API paga
-  entram na cota do usuário gratuito (`FREE_DAILY_LIMITS`, `services/usage.py`); no Google Places só pedir campo de categoria
+  entram na cota do plano (`PLAN_LIMITS`, `services/usage.py`); no Google Places só pedir campo de categoria
   mais cara se a tela usar (atrações em Enterprise, pela nota e horários; `GOOGLE_PLACES_ATTRACTIONS_TIER`); foto de fornecedor só é pedida quando vista e
   tem link estável; foto do Wikimedia só com licença CC0, domínio público, CC BY ou CC BY-SA e do próprio lugar.
 - **Login com Google:** ID token validado no servidor (assinatura, `aud`, `iss`, validade, `nonce` de uso único, e-mail
@@ -132,6 +132,16 @@ Criar adaptadores independentes por fornecedor, agrupados por categoria em `sear
 - **Fotos:** cada lugar tem uma galeria de 1 a `PLACE_PHOTOS_MAX` fotos (`images` na API), vindas das APIs: Google
   Places (links assinados e temporários em `/api/v1/offers/{id}/photo/?i=`, sem expor a chave) e Wikimedia Commons
   (grátis; só fotos do próprio lugar, nunca de outro). Toda foto exibe o crédito.
+- **Fotos pagas em listas:** só as primeiras `LIST_PAID_PHOTOS` (3) fotos que custam consulta carregam sozinhas em cada
+  lista de resultados; as demais vêm com `defer_image` e só são pedidas quando o usuário abre os detalhes. Fotos grátis
+  (link público) não são adiadas.
+- **E-mail e senha** (`accounts/emails.py`): nova senha e confirmação por e-mail, enviados em tarefa Celery; a resposta ao
+  pedir nova senha é igual com ou sem conta; links valem 1 h (senha) e 3 dias (confirmação) e levam o código depois de `#`;
+  trocar a senha encerra todas as sessões. Limite `email` (5/hora). `EMAIL_VERIFICATION_REQUIRED=True` exige e-mail
+  confirmado para pesquisar. Sem `EMAIL_HOST` em produção os envios respondem 503.
+- **Roteiro compartilhado** (`itineraries/services/sharing.py`): link secreto, criado só com confirmação do usuário e
+  revogável. A versão pública não traz usuário, e-mail, origem, orçamento, observações, links de compra nem fotos, mantém
+  fonte, data e tipo do dado e não é indexada. Qualquer campo novo ali precisa respeitar essas regras e ter teste.
 - **Passagens aéreas:** comparar todas as companhias retornadas pela SerpApi (sem restringir a companhias específicas; voos diretos e com escalas, sem duplicatas), com destaques de mais barato, mais rápido e melhor custo-benefício, filtros e ordenação, indicando preço, fonte e data. A compra é externa quando houver link disponível; não prometer emissão dentro do sistema.
   A consulta usa o número real de viajantes (preço `per_group`; acima de 9, 1 adulto e total estimado). Vendedores e
   link direto de um voo (`services/flights.py`, 1 chamada, cota `deals`) só quando o usuário pede; o link é assinado,
@@ -181,6 +191,19 @@ Preparar a arquitetura para evolução sem implementar módulos vazios ou integr
 - Afiliados: links de reserva e indicação comercial transparente.
 - Stripe: planos premium e assinaturas; processamento e webhooks seguros no backend futuramente.
 - OpenAI API: a personalização do roteiro por sugestões já existe (a IA só sugere; a interface aplica uma sugestão após confirmação). Um chat contextual ou um assistente que altere roteiros deve consultar os serviços já existentes, usar dados reais e solicitar confirmação antes de alterar. Chaves e chamadas de IA apenas no backend.
+
+**Planos:** `User.plan` (`free`, `pass`, `agency`) é definido **no admin** (lista de usuários ou ficha, com validade e uso);
+não há cobrança no app. Cotas em `PLAN_LIMITS` (`services/usage.py`): `search`, `deals` (comparações e páginas extras) e
+`ai`. Padrão: gratuito 3/3/2 por mês; Passe 10/15/20 em `PASS_DAYS` (90); Agência 80/80/80 por mês. Plano vencido volta ao
+gratuito; equipe não tem limite; falha total devolve a cota. Limites por conta, somando todas as viagens. Publicados em
+`GET /api/v1/plans/` (e `/plans/me/`). A venda dos planos pagos e o PDF ainda não existem. A tela `/planos`, os termos,
+`MODELO_DE_NEGOCIOS.md` e o backend precisam dizer a mesma coisa; o que não existe aparece como "em desenvolvimento".
+A tela `/planos` deixa **sempre claro o que o gratuito e cada plano pago acessam** (tabela `planComparison`) e que os
+limites são **por conta**. Toda mudança de recurso, limite ou plano atualiza essa tabela.
+
+**Categorias sob demanda:** restaurantes e passeios (`SEARCH_ON_DEMAND_CATEGORIES`) só são buscados quando o usuário abre
+ou gera o roteiro (`POST /search/{id}/categories/`), dentro da mesma pesquisa e sem gastar cota; viagem editada exige
+pesquisa nova (409 `trip_changed`).
 
 ## 9. Regras de desenvolvimento
 

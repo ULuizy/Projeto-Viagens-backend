@@ -39,7 +39,7 @@ def make_trip(user, **kwargs):
     return Trip.objects.create(user=user, **data)
 
 
-@override_settings(SEARCH_PROVIDERS=DEMO_PROVIDERS, SEARCH_PROVIDER_BACKOFF_SECONDS=0)
+@override_settings(SEARCH_PROVIDERS=DEMO_PROVIDERS, SEARCH_PROVIDER_BACKOFF_SECONDS=0, SEARCH_ON_DEMAND_CATEGORIES=[])
 class APITestBase(APITestCase):
     """Limpa cache (throttling e pesquisas) e provedores carregados entre testes."""
 

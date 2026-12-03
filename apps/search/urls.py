@@ -12,6 +12,9 @@ urlpatterns = [
     path("offers/<int:pk>/flight-book/", views.FlightBookView.as_view(), name="flight-book"),
     path("trips/<int:trip_pk>/bus-offers/", views.ManualBusOfferView.as_view(), name="manual-bus-offer"),
     path("offers/<int:pk>/", views.ManualOfferDetailView.as_view(), name="manual-offer"),
+    path("plans/", views.PlansView.as_view(), name="plans"),
+    path("plans/me/", views.MyPlanView.as_view(), name="my-plan"),
+    path("search/<int:pk>/categories/", views.SearchCategoriesView.as_view(), name="search-categories"),
     path("routes/", views.RouteView.as_view(), name="route"),
     path("offers/<int:pk>/photo/", views.OfferPhotoView.as_view(), name="offer-photo"),
 ]

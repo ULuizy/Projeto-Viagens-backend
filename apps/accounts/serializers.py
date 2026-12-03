@@ -14,10 +14,21 @@ class UserSerializer(serializers.ModelSerializer):
     has_password = serializers.SerializerMethodField(help_text="Falso nas contas criadas pelo Google.")
     google_email = serializers.SerializerMethodField(help_text="E-mail da conta Google conectada, ou null.")
 
+    email_verified = serializers.SerializerMethodField()
+
+    plan = serializers.SerializerMethodField(help_text="Plano em vigor.")
+
     class Meta:
         model = User
-        fields = ("id", "username", "email", "date_joined", "avatar", "has_password", "google_email")
+        fields = ("id", "username", "email", "date_joined", "avatar", "has_password", "google_email", "email_verified", "plan")
         read_only_fields = ("id", "username", "email", "date_joined")
+
+    @extend_schema_field(serializers.ChoiceField(choices=User.Plan.choices))
+    def get_plan(self, user):
+        return user.active_plan
+
+    def get_email_verified(self, user) -> bool:
+        return user.email_verified_at is not None
 
     def get_has_password(self, user) -> bool:
         return user.has_usable_password()
@@ -73,6 +84,24 @@ class LoginSerializer(serializers.Serializer):
             raise serializers.ValidationError("Usuário ou senha inválidos.")
         attrs["user"] = user
         return attrs
+
+
+class ForgotPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    uid = serializers.CharField(max_length=64)
+    token = serializers.CharField(max_length=128)
+    password = serializers.CharField(max_length=128, write_only=True, style={"input_type": "password"})
+
+
+class VerifyEmailSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=512)
+
+
+class MessageSerializer(serializers.Serializer):
+    message = serializers.CharField()
 
 
 class AuthResponseSerializer(serializers.Serializer):

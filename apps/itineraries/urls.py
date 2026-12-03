@@ -9,5 +9,6 @@ router.register("itinerary-items", views.ItineraryItemViewSet, basename="itinera
 
 urlpatterns = [
     path("trips/<int:trip_pk>/itineraries/", views.TripItinerariesView.as_view(), name="trip-itineraries"),
+    path("shared/<str:token>/", views.SharedItineraryView.as_view(), name="shared-itinerary"),
     *router.urls,
 ]

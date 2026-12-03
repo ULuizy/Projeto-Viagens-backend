@@ -14,9 +14,9 @@ somar custos e combinar o roteiro.
 
 | Fonte | Preço sugerido | O que falta |
 |---|---|---|
-| Grátis (aquisição) | R$ 0: 2 a 3 pesquisas e 3 comparações por mês, 2 pedidos à IA | cotas mensais |
-| **Passe Viagem** | R$ 29,90, 90 dias: 10 pesquisas, 15 comparações ou "onde comprar", 20 pedidos à IA, PDF do roteiro | cotas, PDF e pagamento |
-| **Plano Agência** | R$ 249/mês: 80 pesquisas, roteiro em PDF com a marca da agência para enviar ao cliente | contas de agência, PDF, cobrança |
+| Grátis (aquisição) | R$ 0: 3 pesquisas e 3 comparações por mês, 2 pedidos à IA (**implementado**) | nada |
+| **Passe Viagem** | R$ 29,90, 90 dias, por conta (vale para qualquer viagem): 10 pesquisas, 15 comparações, "onde comprar" ou páginas extras, 20 pedidos à IA, PDF do roteiro | PDF e pagamento (cotas prontas; atribuição no admin) |
+| **Plano Agência** | R$ 249/mês: 80 pesquisas, roteiro em PDF com a marca da agência para enviar ao cliente 80 comparações e 80 pedidos à IA; falta PDF e cobrança |
 | Afiliados | comissão do parceiro (Hoteis.com já integrada) | cadastrar links; novos programas |
 | Premium anual | R$ 119,90/ano | só depois que muita gente comprar mais de um passe |
 
@@ -24,13 +24,22 @@ O **Plano Agência é o caminho mais provável para o lucro**: poucos clientes p
 loja de aplicativos. Antes de programá-lo, tente **pré-vender para 3 agências ou agentes de viagem**. Revise com os
 fornecedores (Google e SerpApi) se o uso por agências e a exportação em PDF são permitidos.
 
+## O que está implementado
+
+Cotas mensais do gratuito (3 pesquisas, 3 comparações com páginas extras, 2 pedidos à IA), cotas do Passe e da Agência,
+plano definido no admin, devolução da cota em falha e restaurantes/passeios buscados só quando abertos. Falta a cobrança e o
+PDF: dá para vender manualmente (receber por fora e mudar o plano no admin), depois de revisar termos e questões fiscais.
+
+Pior caso por usuário gratuito: cerca de R$ 3 por mês. Quem não abre restaurantes e passeios custa menos por pesquisa
+(as 2 buscas do Google, cerca de R$ 0,39, e parte das fotos deixam de ser feitas). Os cenários abaixo não contam essa economia.
+
 ## Custos unitários
 
 Dólar a R$ 5,60, SerpApi no plano de US$ 75, Google acima da franquia grátis.
 
 | Ação | Consumo | Custo |
 |---|---|---|
-| Pesquisa | 3 SerpApi, 2 buscas Google Enterprise, cerca de 15 fotos (estimativa) | R$ 1,23 |
+| Pesquisa | 3 SerpApi, 2 buscas Google Enterprise, cerca de 8 fotos (estimativa) | R$ 0,96 |
 | Comparar hotel, "onde comprar" um voo, carregar mais | 1 SerpApi | R$ 0,08 |
 | Pedido à IA (`gpt-4o-mini`) | cerca de 4 mil tokens (estimativa) | menos de R$ 0,01 |
 
@@ -45,18 +54,20 @@ Preços consultados: [SerpApi](https://serpapi.com/pricing) · [Google Maps Plat
 Premissas: usuário grátis ativo faz 1 pesquisa e 2 consultas avulsas; comprador de passe, 5 e 7; agência, 80 pesquisas.
 Custo fixo inclui servidor, contas e contador/ferramentas (estimativas). Afiliados e marketing ficaram de fora.
 
-| Cenário | Grátis / passes / agências | Receita | Custo | Resultado | Com cerca de 5 fotos por pesquisa |
+| Cenário | Grátis / passes / agências | Receita | Custo | Resultado | Antes (cerca de 15 fotos por pesquisa) |
 |---|---|---|---|---|---|
-| Lançamento | 300 / 15 / 0 | R$ 350 | R$ 1.180 | −R$ 830 | cerca de −R$ 650 |
-| Tração sem agências | 1.000 / 100 / 0 | R$ 2.360 | R$ 2.850 | −R$ 490 | cerca de +R$ 90 |
-| Tração com agências | 1.000 / 100 / 10 | R$ 4.600 | R$ 3.640 | **+R$ 960** | cerca de +R$ 1.860 |
-| Crescimento | 3.000 / 300 / 30 | R$ 13.800 | R$ 9.800 | **+R$ 4.000** | cerca de +R$ 6.700 |
+| Lançamento | 300 / 15 / 0 | R$ 350 | cerca de R$ 1.080 | cerca de −R$ 730 | −R$ 830 |
+| Tração sem agências | 1.000 / 100 / 0 | R$ 2.360 | cerca de R$ 2.440 | cerca de −R$ 80 | −R$ 490 |
+| Tração com agências | 1.000 / 100 / 10 | R$ 4.600 | cerca de R$ 3.010 | **cerca de +R$ 1.590** | +R$ 960 |
+| Crescimento | 3.000 / 300 / 30 | R$ 13.800 | cerca de R$ 7.900 | **cerca de +R$ 5.900** | +R$ 4.000 |
 
-10% de compradores é uma meta otimista. **Reduzir as fotos do Google é a maior alavanca de margem.**
+As listas passaram a carregar no máximo 3 fotos pagas por categoria (`LIST_PAID_PHOTOS`). As 8 fotos por pesquisa são uma
+estimativa (6 nas listas e 2 em detalhes): confirme em `ProviderCall` com uso real. Com `LIST_PAID_PHOTOS=0` o custo cai
+mais, ao preço de listas sem fotos do Google. 10% de compradores é uma meta otimista.
 
 ## Como fazer as pessoas se interessarem
 
-1. **Compartilhar o roteiro** por link público, com "monte o seu". Cada viagem em grupo traz novos usuários.
+1. **Compartilhar o roteiro** por link público, com "monte o seu" (pronto). Cada viagem em grupo traz novos usuários.
 2. **Páginas de destino com SEO** ("quanto custa 4 dias em Gramado para 2"), só com dados que os termos permitem publicar.
 3. **Divisão de gastos entre viajantes** e controle do gasto real durante a viagem.
 4. **PDF e acesso sem internet.**
@@ -66,8 +77,8 @@ Custo fixo inclui servidor, contas e contador/ferramentas (estimativas). Afiliad
 
 | Mês | Entrega | Avançar se |
 |---|---|---|
-| 1 | Publicar grátis; recuperar senha; verificar e-mail; textos legais; links de afiliado | app no ar |
-| 2 | Compartilhar roteiro; reduzir fotos; conversar com 20 usuários e 10 agências | 30% dos cadastros criam roteiro |
+| 1 | Publicar grátis; configurar o serviço de e-mail (recuperação e confirmação prontas); textos legais; links de afiliado | app no ar |
+| 2 | Medir compartilhamentos e fotos (prontos); conversar com 20 usuários e 10 agências | 30% dos cadastros criam roteiro |
 | 3 | Cotas mensais; botão "Quero o Passe" (só registra interesse) | 5% clicam |
 | 4 | Pagamento e PDF; venda do passe | 3 agências aceitam pré-venda |
 | 5–6 | Plano Agência; divisão de gastos | receita cobre o custo variável |

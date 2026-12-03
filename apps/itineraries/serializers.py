@@ -4,6 +4,7 @@ from apps.search.models import Offer
 from apps.search.serializers import OfferSerializer
 
 from .models import Itinerary, ItineraryDay, ItineraryItem
+from .services.sharing import share_url
 
 
 class ItineraryItemSerializer(serializers.ModelSerializer):
@@ -78,10 +79,14 @@ class ItineraryDayRefSerializer(serializers.ModelSerializer):
 
 class ItinerarySerializer(serializers.ModelSerializer):
     days = ItineraryDayRefSerializer(many=True, read_only=True)
+    share_url = serializers.SerializerMethodField(help_text="Link público do roteiro, ou null se não compartilhado.")
+
+    def get_share_url(self, obj) -> str | None:
+        return share_url(obj)
 
     class Meta:
         model = Itinerary
-        fields = ("id", "trip", "name", "days", "created_at", "updated_at")
+        fields = ("id", "trip", "name", "days", "share_url", "created_at", "updated_at")
         read_only_fields = ("id", "trip", "created_at", "updated_at")
 
 
@@ -129,6 +134,43 @@ class ItineraryDetailSerializer(ItinerarySerializer):
 
     def get_alerts(self, obj) -> AlertSerializer(many=True):
         return self.context["alerts"]
+
+
+class ShareSerializer(serializers.Serializer):
+    share_url = serializers.CharField()
+
+
+class SharedItemSerializer(serializers.Serializer):
+    title = serializers.CharField()
+    category = serializers.ChoiceField(choices=Offer.Category.choices)
+    start_time = serializers.TimeField(allow_null=True)
+    end_time = serializers.TimeField(allow_null=True)
+    address = serializers.CharField(allow_blank=True)
+    cost = serializers.DecimalField(max_digits=14, decimal_places=2, allow_null=True)
+    data_kind = serializers.ChoiceField(choices=Offer.DataKind.choices)
+    source = serializers.CharField()
+    retrieved_at = serializers.DateTimeField()
+
+
+class SharedDaySerializer(serializers.Serializer):
+    number = serializers.IntegerField()
+    date = serializers.DateField()
+    items = SharedItemSerializer(many=True)
+
+
+class SharedItinerarySerializer(serializers.Serializer):
+    name = serializers.CharField()
+    destination = serializers.CharField()
+    start_date = serializers.DateField()
+    end_date = serializers.DateField()
+    nights = serializers.IntegerField()
+    travelers = serializers.IntegerField()
+    currency = serializers.CharField()
+    total = serializers.DecimalField(max_digits=14, decimal_places=2)
+    per_person = serializers.DecimalField(max_digits=14, decimal_places=2)
+    unknown_items = serializers.IntegerField()
+    demo_items = serializers.IntegerField()
+    days = SharedDaySerializer(many=True)
 
 
 class AiRequestSerializer(serializers.Serializer):

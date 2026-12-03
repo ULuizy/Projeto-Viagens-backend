@@ -28,6 +28,7 @@ from rest_framework.exceptions import APIException, ValidationError
 from apps.search.providers.base import ProviderError
 from apps.search.services import http
 
+from .emails import mark_verified
 from .models import SocialAccount, User
 
 logger = logging.getLogger(__name__)
@@ -137,12 +138,15 @@ def sign_in(identity):
         if not link.user.is_active:
             raise GoogleRejected("Esta conta está desativada.")
         SocialAccount.objects.filter(pk=link.pk).update(email=identity["email"], last_login_at=timezone.now())
+        if link.user.email.lower() == identity["email"]:
+            mark_verified(link.user)
         return link.user, False
     if User.objects.filter(email__iexact=identity["email"]).exists():
         raise AccountConflict()
     try:
         with transaction.atomic():
             user = User.objects.create_user(_username(identity["email"]), identity["email"], password=None)
+            mark_verified(user)  # o Google só chega aqui com e-mail verificado
             SocialAccount.objects.create(user=user, provider=PROVIDER, last_login_at=timezone.now(), **identity)
     except IntegrityError:  # dois pedidos simultâneos
         raise GoogleRejected() from None
@@ -161,6 +165,8 @@ def connect(user, identity):
     if user.social_accounts.filter(provider=PROVIDER).exclude(subject=identity["subject"]).exists():
         raise AccountConflict("Desconecte a conta Google atual antes de conectar outra.", code="google_already_connected")
     SocialAccount.objects.get_or_create(user=user, provider=PROVIDER, subject=identity["subject"], defaults={"email": identity["email"]})
+    if user.email.lower() == identity["email"]:
+        mark_verified(user)
     logger.info("Google conectado ao usuário %s", user.pk)
 
 

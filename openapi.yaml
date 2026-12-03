@@ -6,6 +6,42 @@ info:
     em `/api/v1/auth/login/` e envie `Authorization: Bearer <token>`. O refresh token
     fica em cookie HttpOnly e é renovado em `/api/v1/auth/refresh/`.'
 paths:
+  /api/v1/auth/email/resend/:
+    post:
+      operationId: auth_email_resend_create
+      tags:
+      - auth
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+        '503':
+          description: No response body
+  /api/v1/auth/email/verify/:
+    post:
+      operationId: auth_email_verify_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '204':
+          description: No response body
+        '400':
+          description: No response body
   /api/v1/auth/google/:
     post:
       operationId: auth_google_create
@@ -306,6 +342,58 @@ paths:
               schema:
                 $ref: '#/components/schemas/User'
           description: ''
+  /api/v1/auth/password/forgot/:
+    post:
+      operationId: auth_password_forgot_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+          description: ''
+        '503':
+          description: No response body
+  /api/v1/auth/password/reset/:
+    post:
+      operationId: auth_password_reset_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '204':
+          description: No response body
+        '400':
+          description: No response body
   /api/v1/auth/refresh/:
     post:
       operationId: auth_refresh_create
@@ -614,6 +702,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/ItineraryItem'
           description: ''
+  /api/v1/itineraries/{id}/share/:
+    post:
+      operationId: itineraries_share_create
+      summary: Criar link público do roteiro
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este roteiro.
+        required: true
+      tags:
+      - itineraries
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+          description: ''
+    delete:
+      operationId: itineraries_share_destroy
+      summary: Desativar o link público
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Um valor inteiro único que identifica este roteiro.
+        required: true
+      tags:
+      - itineraries
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/itinerary-items/{id}/:
     patch:
       operationId: itinerary_items_partial_update
@@ -790,6 +917,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/FlightOptions'
           description: ''
+  /api/v1/plans/:
+    get:
+      operationId: plans_retrieve
+      description: 'Público: limites de cada plano. Não há cobrança no app; o plano
+        é definido no admin.'
+      summary: Limites de cada plano
+      tags:
+      - plans
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plans'
+          description: ''
+  /api/v1/plans/me/:
+    get:
+      operationId: plans_me_retrieve
+      summary: Meu plano e o que já usei
+      tags:
+      - plans
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyPlan'
+          description: ''
   /api/v1/routes/:
     get:
       operationId: routes_retrieve
@@ -873,6 +1032,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/SearchJob'
           description: ''
+  /api/v1/search/{id}/categories/:
+    post:
+      operationId: search_categories_create
+      description: 'Mesma pesquisa: não consome cota. 409 se estiver em andamento
+        ou se a viagem mudou.'
+      summary: Pesquisar categorias deixadas para depois
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - search
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PendingCategoriesRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PendingCategoriesRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PendingCategoriesRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchJob'
+          description: ''
+        '409':
+          description: No response body
   /api/v1/search/{id}/more/:
     post:
       operationId: search_more_create
@@ -1019,6 +1215,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/OfferList'
           description: ''
+  /api/v1/shared/{token}/:
+    get:
+      operationId: shared_retrieve
+      description: 'Roteiro compartilhado: público, só leitura e sem dados pessoais.'
+      summary: Ver roteiro compartilhado
+      parameters:
+      - in: path
+        name: token
+        schema:
+          type: string
+        required: true
+      tags:
+      - itineraries
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedItinerary'
+          description: ''
+        '404':
+          description: No response body
   /api/v1/trips/:
     get:
       operationId: trips_list
@@ -1301,8 +1521,8 @@ paths:
     post:
       operationId: trips_search_create
       description: Cria uma pesquisa assíncrona (ou devolve a que já está em andamento).
-        Acompanhe em GET /api/v1/search/{id}/. 429 `plan_limit` quando a cota diária
-        do usuário acaba.
+        Acompanhe em GET /api/v1/search/{id}/. 429 `plan_limit` quando a cota do plano
+        acaba. Categorias sob demanda vêm em `pending_categories`.
       summary: Iniciar pesquisa da viagem
       parameters:
       - in: path
@@ -1737,6 +1957,15 @@ components:
       - options
       - passengers
       - retrieved_at
+    ForgotPasswordRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+      required:
+      - email
     GoogleConnectRequest:
       type: object
       properties:
@@ -1839,6 +2068,11 @@ components:
           items:
             $ref: '#/components/schemas/ItineraryDayRef'
           readOnly: true
+        share_url:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Link público do roteiro, ou null se não compartilhado.
         created_at:
           type: string
           format: date-time
@@ -1852,6 +2086,7 @@ components:
       - days
       - id
       - name
+      - share_url
       - trip
       - updated_at
     ItineraryCreateRequest:
@@ -1945,6 +2180,11 @@ components:
           items:
             $ref: '#/components/schemas/ItineraryDay'
           readOnly: true
+        share_url:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Link público do roteiro, ou null se não compartilhado.
         created_at:
           type: string
           format: date-time
@@ -1968,6 +2208,7 @@ components:
       - days
       - id
       - name
+      - share_url
       - summary
       - trip
       - updated_at
@@ -2107,6 +2348,41 @@ components:
       - company
       - direction
       - price
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+      - message
+    MyPlan:
+      type: object
+      properties:
+        plan:
+          type: string
+        label:
+          type: string
+        unlimited:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        renews_on:
+          type: string
+          format: date
+          nullable: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanUsage'
+      required:
+      - expires_at
+      - items
+      - label
+      - plan
+      - renews_on
+      - unlimited
     Nonce:
       type: object
       properties:
@@ -2287,6 +2563,12 @@ components:
           type: boolean
           readOnly: true
           description: Informada pelo próprio usuário (pode ser excluída).
+        defer_image:
+          type: boolean
+          readOnly: true
+          default: false
+          description: 'Em listas: não carregar a foto (custa uma consulta) antes
+            de abrir os detalhes.'
         category:
           $ref: '#/components/schemas/OfferCategoryEnum'
         kind:
@@ -2417,6 +2699,7 @@ components:
       - category
       - data_kind
       - deals
+      - defer_image
       - departure_airport
       - departure_local
       - estimated_total
@@ -2782,6 +3065,73 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/InterestsEnum'
+    PendingCategoriesRequest:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferCategoryEnum'
+      required:
+      - categories
+    PlanEnum:
+      enum:
+      - free
+      - pass
+      - agency
+      type: string
+    PlanLimits:
+      type: object
+      properties:
+        searches:
+          type: integer
+          nullable: true
+        comparisons:
+          type: integer
+          nullable: true
+        ai:
+          type: integer
+          nullable: true
+      required:
+      - ai
+      - comparisons
+      - searches
+    PlanUsage:
+      type: object
+      properties:
+        action:
+          type: string
+        label:
+          type: string
+        used:
+          type: integer
+        limit:
+          type: integer
+          nullable: true
+      required:
+      - action
+      - label
+      - limit
+      - used
+    Plans:
+      type: object
+      properties:
+        free:
+          $ref: '#/components/schemas/PlanLimits'
+        pass_plan:
+          $ref: '#/components/schemas/PlanLimits'
+        agency:
+          $ref: '#/components/schemas/PlanLimits'
+        pass_days:
+          type: integer
+        email_verification_required:
+          type: boolean
+      required:
+      - agency
+      - email_verification_required
+      - free
+      - pass_days
+      - pass_plan
     PriceComparison:
       type: object
       properties:
@@ -2883,6 +3233,26 @@ components:
       - email
       - password
       - username
+    ResetPasswordRequest:
+      type: object
+      properties:
+        uid:
+          type: string
+          minLength: 1
+          maxLength: 64
+        token:
+          type: string
+          minLength: 1
+          maxLength: 128
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+      required:
+      - password
+      - token
+      - uid
     Route:
       type: object
       properties:
@@ -2916,6 +3286,13 @@ components:
           readOnly: true
         categories:
           readOnly: true
+        pending_categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferCategoryEnum'
+          readOnly: true
+          description: 'Pedidas e ainda não buscadas: POST /search/{id}/categories/
+            (não consome cota).'
         provider_results:
           type: array
           items:
@@ -2968,6 +3345,7 @@ components:
       - is_finished
       - message
       - offers_count
+      - pending_categories
       - provider_results
       - started_at
       - status
@@ -2993,6 +3371,116 @@ components:
         * `completed` - Concluída
         * `partial` - Concluída com falhas
         * `failed` - Falhou
+    Share:
+      type: object
+      properties:
+        share_url:
+          type: string
+      required:
+      - share_url
+    SharedDay:
+      type: object
+      properties:
+        number:
+          type: integer
+        date:
+          type: string
+          format: date
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedItem'
+      required:
+      - date
+      - items
+      - number
+    SharedItem:
+      type: object
+      properties:
+        title:
+          type: string
+        category:
+          $ref: '#/components/schemas/OfferCategoryEnum'
+        start_time:
+          type: string
+          format: time
+          nullable: true
+        end_time:
+          type: string
+          format: time
+          nullable: true
+        address:
+          type: string
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+        data_kind:
+          $ref: '#/components/schemas/DataKindEnum'
+        source:
+          type: string
+        retrieved_at:
+          type: string
+          format: date-time
+      required:
+      - address
+      - category
+      - cost
+      - data_kind
+      - end_time
+      - retrieved_at
+      - source
+      - start_time
+      - title
+    SharedItinerary:
+      type: object
+      properties:
+        name:
+          type: string
+        destination:
+          type: string
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        nights:
+          type: integer
+        travelers:
+          type: integer
+        currency:
+          type: string
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        per_person:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        unknown_items:
+          type: integer
+        demo_items:
+          type: integer
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedDay'
+      required:
+      - currency
+      - days
+      - demo_items
+      - destination
+      - end_date
+      - name
+      - nights
+      - per_person
+      - start_date
+      - total
+      - travelers
+      - unknown_items
     TransportPreferenceEnum:
       enum:
       - any
@@ -3196,14 +3684,33 @@ components:
           nullable: true
           readOnly: true
           description: E-mail da conta Google conectada, ou null.
+        email_verified:
+          type: boolean
+          readOnly: true
+        plan:
+          allOf:
+          - $ref: '#/components/schemas/PlanEnum'
+          description: Plano em vigor.
+          readOnly: true
       required:
       - avatar
       - date_joined
       - email
+      - email_verified
       - google_email
       - has_password
       - id
+      - plan
       - username
+    VerifyEmailRequest:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 512
+      required:
+      - token
   securitySchemes:
     jwtAuth:
       type: http
