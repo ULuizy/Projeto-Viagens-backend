@@ -48,6 +48,9 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
+O repositório é público: o Git ignora `.env` e qualquer variação (`.env.*`). Só o `.env.example`, sem valores reais, é
+versionado.
+
 No `.env` local, deixe `POSTGRES_DB=` vazio para usar SQLite e `REDIS_URL=` vazio para que as pesquisas rodem de
 forma síncrona, com cache em memória. Não é preciso instalar Redis nem PostgreSQL para desenvolver. Com eles
 instalados, preencha as variáveis e rode também o worker:

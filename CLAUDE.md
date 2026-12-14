@@ -230,7 +230,7 @@ pesquisa nova (409 `trip_changed`).
 
 - Código e identificadores em inglês; documentação e interface em português do Brasil.
 - Priorizar legibilidade, baixo acoplamento, responsabilidades bem definidas, reutilização e simplicidade. Escalar serviços e workers quando houver demanda; não criar abstrações sem uso concreto.
-- Separar ambientes local e produção. Nunca versionar segredos; fornecer `.env.example` sem valores reais. Validar entradas, proteger dados pessoais e respeitar a LGPD.
+- Separar ambientes local e produção. Nunca versionar segredos; fornecer `.env.example` sem valores reais (os repositórios são públicos: de ambiente, só os arquivos `*.example` são versionados). Validar entradas, proteger dados pessoais e respeitar a LGPD.
 - Preservar código e alterações existentes. Não executar comandos destrutivos nem realizar push sem autorização.
 - Usar versões estáveis e compatíveis das dependências, registrando-as nos arquivos de configuração.
 - Criar testes de permissões, cálculos financeiros, geração de roteiros, adaptadores, tarefas e fluxo principal. Mockar APIs externas nos testes.
